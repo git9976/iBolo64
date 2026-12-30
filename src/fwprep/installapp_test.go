@@ -226,6 +226,8 @@ func TestInstallAppRefused(t *testing.T) {
 		"no app":        {{name: "x", text: "x"}},
 		"belongs to": {{name: "Payload/A.app/Info.plist", text: infoPlist("com.apple.mobilesafari", "A", nil)},
 			{name: "Payload/A.app/A", text: code}},
+		"Simulator": {{name: "Payload/A.app/Info.plist", text: infoPlist("org.example.a", "A",
+			map[string]any{"CFBundleSupportedPlatforms": []any{"iPhoneSimulator"}})}, {name: "Payload/A.app/A", text: code}},
 		"iPhone": {{name: "Payload/A.app/Info.plist", text: infoPlist("org.example.a", "A",
 			map[string]any{"CFBundleSupportedPlatforms": []any{"MacOSX"}})}, {name: "Payload/A.app/A", text: code}},
 		"no 64-bit": {{name: "Payload/A.app/Info.plist", text: info}, {name: "Payload/A.app/A", text: "script"}},
@@ -238,5 +240,71 @@ func TestInstallAppRefused(t *testing.T) {
 		if left, _ := os.ReadDir(root + "/" + inbox); len(left) != 0 {
 			t.Errorf("%s: something is left", what)
 		}
+	}
+}
+
+func TestInstallAppDirectoryAndArchive(t *testing.T) {
+	info := infoPlist("org.example.dir", "App", nil)
+	code := testProgram(false)
+	srcApp := filepath.Join(slash(t.TempDir()), "MyApp.app")
+	if err := os.MkdirAll(srcApp, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(
+		os.WriteFile(filepath.Join(srcApp, "Info.plist"), []byte(info), 0o644),
+		os.WriteFile(filepath.Join(srcApp, "App"), code, 0o755),
+		os.WriteFile(filepath.Join(srcApp, "._App"), []byte("junk"), 0o644),
+	); err != nil {
+		t.Fatal(err)
+	}
+	root := testRoot(t)
+	name, id, err := queueApp(root, srcApp, "dir1", true)
+	if err != nil || name != "Name" || id != "org.example.dir" {
+		t.Fatal(name, id, err)
+	}
+	b, err := os.ReadFile(root + "/" + inbox + "/dir1/Payload/MyApp.app/App")
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkSignature(t, b, []byte(info))
+	if _, err := os.Lstat(root + "/" + inbox + "/dir1/Payload/MyApp.app/._App"); err == nil {
+		t.Fatal("._App copied")
+	}
+
+	archive := filepath.Join(slash(t.TempDir()), "MyApp.xcarchive")
+	archApp := filepath.Join(archive, "Products", "Applications", "MyApp.app")
+	if err := os.MkdirAll(archApp, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(
+		os.WriteFile(filepath.Join(archApp, "Info.plist"), []byte(info), 0o644),
+		os.WriteFile(filepath.Join(archApp, "App"), code, 0o755),
+	); err != nil {
+		t.Fatal(err)
+	}
+	name, id, err = queueApp(root, archive, "arch1", false)
+	if err != nil || name != "Name" || id != "org.example.dir" {
+		t.Fatal(name, id, err)
+	}
+	b, err = os.ReadFile(root + "/" + inbox + "/arch1/Payload/MyApp.app/App")
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkSignature(t, b, []byte(info))
+}
+
+func TestRefuseSimulatorMachO(t *testing.T) {
+	le := binary.LittleEndian
+	b := testProgram(false)
+	cmds := le.Uint32(b[16:])
+	size := le.Uint32(b[20:])
+	at := 32 + size
+	le.PutUint32(b[at:], machoBuildVer)
+	le.PutUint32(b[at+4:], 24)
+	le.PutUint32(b[at+8:], platformIOSSim)
+	le.PutUint32(b[16:], cmds+1)
+	le.PutUint32(b[20:], size+24)
+	if _, err := parseProgram(b); !errors.Is(err, errSimulator) {
+		t.Fatalf("expected errSimulator, got %v", err)
 	}
 }

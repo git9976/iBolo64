@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "base/log.h"
+#include "devtools/crash_store.h"
 #include "wrappers/guest_cpu.h"
 #include "vm/guest_space.h"
 #include "xnu/proc.h"
@@ -134,11 +135,16 @@ std::string place(const std::vector<Image>& all, uint64_t address) {
   return text;
 }
 
-void write_stack(const std::vector<Image>& all, uint64_t pc, uint64_t link, uint64_t frame) {
-  logf("ikernel:   at %s", place(all, pc).c_str());
+void write_stack(const std::vector<Image>& all, uint64_t pc, uint64_t link, uint64_t frame,
+                 std::vector<std::string>* frames_out) {
+  const std::string top = place(all, pc);
+  logf("ikernel:   at %s", top.c_str());
+  if (frames_out) frames_out->push_back(top);
   link &= kAddressBits;
   for (int i = 0; i < kMaxFrames && link; ++i) {
-    logf("ikernel:   from %s", place(all, link - 4).c_str());
+    const std::string cur = place(all, link - 4);
+    logf("ikernel:   from %s", cur.c_str());
+    if (frames_out) frames_out->push_back(cur);
     uint64_t next[2];
     if (!frame || !get(frame, &next) || next[0] <= frame) break;
     frame = next[0];
@@ -150,14 +156,24 @@ void write_stack(const std::vector<Image>& all, uint64_t pc, uint64_t link, uint
 
 void write(GuestCpu& cpu) {
   const std::vector<Image> all = images();
+  devtools::crash_store::Report report;
+  report.pid = idroid::proc::self_pid();
+  report.process_path = idroid::proc::path_of_pid(report.pid);
+  report.pc = cpu.pc();
+  report.lr = cpu.x(30);
+  report.fp = cpu.x(29);
   for (const Image& image : all) {
     // struct crashreporter_annotations_t: version, message, signature, backtrace, message2
     uint64_t info[5];
     if (!image.crash_info || !get(image.crash_info, &info)) continue;
     for (const uint64_t message : {info[1], info[4]})
-      if (const std::string text = text_at(message); !text.empty()) logf("ikernel:   %s: %s", image.name.c_str(), text.c_str());
+      if (const std::string text = text_at(message); !text.empty()) {
+        logf("ikernel:   %s: %s", image.name.c_str(), text.c_str());
+        report.messages.push_back(image.name + ": " + text);
+      }
   }
-  write_stack(all, cpu.pc(), cpu.x(30), cpu.x(29));
+  write_stack(all, report.pc, report.lr, report.fp, &report.frames);
+  devtools::crash_store::save(report);
 }
 
 }  // namespace idw::ikernel::crash_report

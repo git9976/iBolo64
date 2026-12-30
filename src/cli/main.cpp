@@ -26,6 +26,7 @@
 #include "cli/share.h"
 #include "cli/systems.h"
 #include "cli/translation_order.h"
+#include "devtools/cli.h"
 
 namespace {
 
@@ -47,6 +48,8 @@ constexpr char kUsage[] =
     "    folder PLACE            another folder from now on, or \"default\"; the systems stay where they are\n"
     "    folder PLACE move       the same, and the systems go along: within one drive, and none may run\n"
     "  window                    show the window that does these things\n"
+    "  dev COMMAND...            Density DevTools: install (.app/.xcarchive/.ipa), run --watch,\n"
+    "                            launch, terminate, apps, openurl, debug (LLDB/DAP), logs, crashes, preview, forward\n"
     "\n"
     "  start                     start iOS; the home screen follows after about a minute, the first time after several\n"
     "  stop                      shut it down\n"
@@ -542,6 +545,10 @@ int wmain(int argc, wchar_t** argv) {
     return 0;
   }
   if (words[0] == L"window" && words.size() == 1) return window_command(places, root);
+  if (words[0] == L"dev" && (words.size() == 1 || words[1] == L"help" || words[1] == L"--help" || words[1] == L"-h" ||
+                             words[1] == L"auth" || words[1] == L"sign" || words[1] == L"forward")) {
+    return idw::devtools::cli::run(places, {words.begin() + 1, words.end()});
+  }
 
   if (root.empty()) {
     const std::wstring name = system.empty() ? idw::systems::current(places.home) : system;
@@ -553,6 +560,10 @@ int wmain(int argc, wchar_t** argv) {
     root = found->root();
   }
   places.set_root(root);
+
+  if (words[0] == L"dev") {
+    return idw::devtools::cli::run(places, {words.begin() + 1, words.end()});
+  }
 
   if (words[0] == L"memory") {
     namespace choice = idw::memory_choice;

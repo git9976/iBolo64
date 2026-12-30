@@ -17,6 +17,7 @@
 #include "base/shared_arena.h"
 #include "base/world.h"
 #include "cpu/isa_fallback.h"
+#include "devtools/gdbstub.h"
 #include "vm/guest_space.h"
 #include "wrappers/block_recorder.h"
 
@@ -181,6 +182,7 @@ struct GuestCpu::Impl final : IsaState {
 
 struct GuestCpu::Impl::Callbacks final : A64::UserCallbacks {
   std::optional<uint32_t> MemoryReadCode(uint64_t address) override {
+    if (devtools::gdbstub::has_breakpoint(address)) return devtools::gdbstub::kBrkInsn;
     uint32_t insn;
     if (!guest_space::executable(address) || !guest_space::copy_in(&insn, address, sizeof insn))
       return std::nullopt;
@@ -260,6 +262,7 @@ void GuestCpu::run() {
   impl_->fault = {};
   for (;;) {
     world::safepoint();
+    devtools::gdbstub::poll_attach(*this);
     if (g_hook) g_hook(*this);
     Impl::running = &*impl_;
     const Dynarmic::HaltReason reason = impl_->jit->Run();

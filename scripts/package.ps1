@@ -26,6 +26,7 @@ Copy-Part '_build\main\ibolo64w.exe' 'iBolo64.exe' 'scripts/build.ps1'
 foreach ($name in 'ibolo64.exe', 'ikernel.exe') { Copy-Part "_build\main\$name" "bin\$name" 'scripts/build.ps1' }
 foreach ($name in 'ikernel-gpu.dll', 'reims_vgpu_c.dll', 'reims-vgpu-compile.exe') { Copy-Part "_build\main\$name" "bin\$name" 'scripts/build-graphics.ps1' }
 Copy-Part '_build\register\ibolo64-register.dylib' 'bin\ibolo64-register.dylib' 'scripts/build-register.ps1'
+Copy-Part '_build\devagent\density-devagent' 'bin\density-devagent' 'scripts/build-devagent.ps1'
 Copy-Part '_build\fwprep\fwprep.exe' 'bin\fwprep.exe' 'scripts/build-fwprep.ps1'
 foreach ($name in 'ISP.mediacapture', 'idroid-installd', 'reims-graphics.bundle') { Copy-Part "_deps\$name" "bin\$name" 'README.md' }
 Copy-Part '_build\licenses' 'licenses' 'scripts/collect-licenses.ps1'

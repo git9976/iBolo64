@@ -16,6 +16,7 @@
 #include "base/log.h"
 #include "base/shared_arena.h"
 #include "base/world.h"
+#include "devtools/gdbstub.h"
 #include "ikernel/commpage.h"
 #include "ikernel/exec.h"
 #include "ikernel/futex.h"
@@ -80,6 +81,13 @@ struct Session {
   uint32_t started;
   uint64_t guest_code;
   std::atomic<uint32_t> recording;
+  struct DebugSlot {
+    std::atomic<uint32_t> seq;
+    std::atomic<int32_t> target_pid;
+    std::atomic<uint16_t> requested_port;
+    std::atomic<uint16_t> bound_port;
+    std::atomic<uint32_t> ack_seq;
+  } debug_slot;
 };
 Session* g_session;
 HANDLE g_sections[3];  // the two that attach_memory() maps, and shared translations or none
@@ -93,6 +101,7 @@ bool attach_memory() {
 void set_up(int32_t first_pid, const idroid::gpu::Device* gpu = nullptr) {
   const bool starts_session = first_pid != 0;
   shm::root(g_session);
+  devtools::gdbstub::init_shared(&g_session->debug_slot);
   // Before the registry, which has it.
   if (!starts_session) idroid::hostlink::g_refresh_hz = static_cast<int>(g_session->options.refresh);
   shared_arena::Lock* code_locks;
@@ -343,6 +352,10 @@ void guest(wchar_t** arguments) {
   idroid::host::use_key_store_key(g_session->key);
   idroid::signals_init();
   threads::init(g_process);
+  if (wchar_t dbg[16]; GetEnvironmentVariableW(L"IBOLO64_DEBUG", dbg, 16) > 0 &&
+      (!_wcsicmp(dbg, L"wait") || !wcscmp(dbg, L"1"))) {
+    devtools::gdbstub::start_for_current(0, !_wcsicmp(dbg, L"wait"));
+  }
   exec::enter(g_process, reinterpret_cast<exec::Start*>(number(arguments[3])));
 }
 

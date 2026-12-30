@@ -12,6 +12,7 @@
 
 #include "base/control_link.h"
 #include "base/log.h"
+#include "devtools/gdbstub.h"
 #include "ikernel/pasteboard.h"
 #include "wrappers/camera_host.h"
 #include "wrappers/clipboard_host.h"
@@ -151,6 +152,12 @@ bool perform(const Words& w, std::string* out) {
     Sleep(what == "home" ? 250 : 1000);
   } else if (what == "stop") {
     if (!window || !PostMessageW(window, WM_CLOSE, 0, 0)) return *out = "there is no window", false;
+  } else if (what == "debug-attach" && (w.size() == 2 || w.size() == 3)) {
+    const int32_t pid = static_cast<int32_t>(strtol(w[1].c_str(), nullptr, 10));
+    const uint16_t port = w.size() == 3 ? static_cast<uint16_t>(strtoul(w[2].c_str(), nullptr, 10)) : 0;
+    const uint16_t bound = devtools::gdbstub::request_attach(pid, port);
+    if (!bound) return *out = "guest did not respond to debug attach", false;
+    *out = std::to_string(bound);
   } else return *out = "unknown request: " + what, false;
   return true;
 }

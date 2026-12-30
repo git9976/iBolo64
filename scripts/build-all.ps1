@@ -25,5 +25,6 @@ Invoke-Step 'fetch-deps.ps1' '-Root', $Root
 Invoke-Step 'build-graphics.ps1' '-Root', $Root
 Invoke-Step 'build-fwprep.ps1' '-Test'
 Invoke-Step 'build-register.ps1'
+Invoke-Step 'build-devagent.ps1'
 Invoke-Step 'collect-licenses.ps1' '-Root', $Root
 Invoke-Step 'package.ps1' '-Root', $Root

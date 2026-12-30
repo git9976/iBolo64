@@ -9,6 +9,7 @@
 
 #include "base/log.h"
 #include "base/world.h"
+#include "devtools/gdbstub.h"
 #include "ikernel/crash_report.h"
 #include "ikernel/futex.h"
 #include "ikernel/process.h"
@@ -143,6 +144,7 @@ void run(GuestCpu& cpu) {
   for (;;) {
     cpu.run();
     if (cpu.fault().kind == GuestFault::Kind::kNone) return;
+    if (devtools::gdbstub::handle_fault(cpu, cpu.fault())) continue;
     if (!idroid::deliver_fault(idroid::self_thread(), cpu.fault())) break;
   }
   const GuestFault& f = cpu.fault();

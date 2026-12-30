@@ -116,6 +116,117 @@ func putProgram(from, to, identifier string, change func(*program) (map[string]a
 	return writeFileAtomicMode(to, signed, 0o755)
 }
 
+// stageApp accepts an .ipa archive, an .app bundle directory, or an .xcarchive directory.
+func stageApp(src, work string) (string, error) {
+	info, err := os.Stat(src)
+	if err != nil {
+		return "", err
+	}
+	if !info.IsDir() {
+		return unpackApp(src, work)
+	}
+	ext := strings.ToLower(filepath.Ext(src))
+	var appDir string
+	switch ext {
+	case ".app":
+		appDir = src
+	case ".xcarchive":
+		appsDir := filepath.Join(src, "Products", "Applications")
+		entries, err := os.ReadDir(appsDir)
+		if err != nil {
+			return "", fmt.Errorf("the xcarchive has no Products/Applications directory: %w", err)
+		}
+		for _, e := range entries {
+			if e.IsDir() && strings.HasSuffix(strings.ToLower(e.Name()), ".app") {
+				if appDir != "" {
+					return "", errors.New("the xcarchive has more than one app in it")
+				}
+				appDir = filepath.Join(appsDir, e.Name())
+			}
+		}
+		if appDir == "" {
+			return "", errors.New("the xcarchive has no app in it")
+		}
+	default:
+		return "", fmt.Errorf("unsupported app directory %q (expected .app or .xcarchive)", filepath.Base(src))
+	}
+	dst := filepath.Join(work, filepath.Base(appDir))
+	if err := copyAppBundle(appDir, dst); err != nil {
+		return "", err
+	}
+	return dst, nil
+}
+
+// copyAppBundle copies a local .app bundle preserving internal symlinks and skipping macOS sidecars.
+func copyAppBundle(src, dst string) error {
+	srcClean := filepath.Clean(src)
+	type link struct{ at, target string }
+	var links []link
+	err := filepath.WalkDir(srcClean, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		name := d.Name()
+		if strings.HasPrefix(name, "._") {
+			return nil
+		}
+		rel, err := filepath.Rel(srcClean, p)
+		if err != nil {
+			return err
+		}
+		target := dst
+		if rel != "." {
+			target = filepath.Join(dst, rel)
+		}
+		if d.Type()&fs.ModeSymlink != 0 {
+			to, err := os.Readlink(p)
+			if err != nil {
+				return err
+			}
+			slashTo := filepath.ToSlash(to)
+			relDir := filepath.ToSlash(path.Dir(filepath.ToSlash(rel)))
+			inside := path.Clean(path.Join(relDir, slashTo))
+			if path.IsAbs(slashTo) || inside == ".." || strings.HasPrefix(inside, "../") {
+				return fmt.Errorf("a link leads out of the app: %q", rel)
+			}
+			links = append(links, link{target, to})
+			return nil
+		}
+		if d.IsDir() {
+			return os.MkdirAll(target, 0o755)
+		}
+		if !d.Type().IsRegular() {
+			return nil
+		}
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			return err
+		}
+		in, err := os.Open(p)
+		if err != nil {
+			return err
+		}
+		defer in.Close()
+		out, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o755)
+		if err != nil {
+			return err
+		}
+		_, err = io.Copy(out, in)
+		return errors.Join(err, out.Close())
+	})
+	if err != nil {
+		return err
+	}
+	for _, l := range links {
+		if err := os.MkdirAll(filepath.Dir(l.at), 0o755); err != nil {
+			return err
+		}
+		if err := os.Symlink(l.target, l.at); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func queueApp(root, ipa, key string, tracked bool) (name, id string, err error) {
 	entry := filepath.Join(root, inbox, key)
 	part := entry + ".part" // the installer leaves such alone
@@ -124,7 +235,7 @@ func queueApp(root, ipa, key string, tracked bool) (name, id string, err error) 
 	}
 	defer os.RemoveAll(part)
 
-	app, err := unpackApp(ipa, filepath.Join(part, "Payload"))
+	app, err := stageApp(ipa, filepath.Join(part, "Payload"))
 	if err != nil {
 		return "", "", err
 	}
@@ -135,6 +246,9 @@ func queueApp(root, ipa, key string, tracked bool) (name, id string, err error) 
 	id, _ = info["CFBundleIdentifier"].(string)
 	if strings.HasPrefix(strings.ToLower(id), "com.apple.") {
 		return "", "", fmt.Errorf("%s belongs to the system", id)
+	}
+	if isSimulatorBundle(info) {
+		return "", "", errSimulator
 	}
 	if !runsOnPhone(info) {
 		return "", "", errors.New("it is not an app for the iPhone")
@@ -289,6 +403,16 @@ func bundleInfo(dir string) (map[string]any, []byte, error) {
 		return nil, nil, errors.New("its Info.plist has no bundle identifier or executable")
 	}
 	return info, raw, nil
+}
+
+func isSimulatorBundle(info map[string]any) bool {
+	platforms, _ := info["CFBundleSupportedPlatforms"].([]any)
+	for _, p := range platforms {
+		if p == "iPhoneSimulator" {
+			return true
+		}
+	}
+	return false
 }
 
 func runsOnPhone(info map[string]any) bool {

@@ -27,12 +27,15 @@ const (
 	subtypeArm64e   = 2
 	lcLoadDylib     = 0xc
 	lcEncryption64  = 0x2c
+	machoBuildVer   = 0x32
+	platformIOSSim  = 7
 	pageBits        = 14
 	page            = 1 << pageBits
 )
 
 var (
 	errNoArm64   = errors.New("it has no 64-bit ARM code")
+	errSimulator = errors.New("it was built for the iOS Simulator; Density requires an arm64 iPhoneOS build")
 	errEncrypted = errors.New("it is encrypted by the App Store; only decrypted IPA files can be installed")
 	errMalformed = errors.New("malformed program")
 )
@@ -147,6 +150,10 @@ func parseProgram(b []byte) (*program, error) {
 		case lcEncryption64:
 			if c.size >= 24 && le.Uint32(b[at+16:]) != 0 {
 				return nil, errEncrypted
+			}
+		case machoBuildVer:
+			if c.size >= 24 && le.Uint32(b[at+8:]) == platformIOSSim {
+				return nil, errSimulator
 			}
 		}
 		at += c.size

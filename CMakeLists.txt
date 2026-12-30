@@ -38,6 +38,8 @@ add_executable(ikernel
   src/xnu/hostlink.cpp
   src/xnu/iokit_host.cpp
   src/xnu/surface_memory.cpp
+  src/devtools/crash_store.cpp
+  src/devtools/gdbstub.cpp
   src/ikernel/accounting.cpp
   src/ikernel/async_files.cpp
   src/ikernel/channels.cpp
@@ -111,11 +113,12 @@ target_link_options(ikernel PRIVATE -municode -static -Wl,--disable-high-entropy
   -Wl,--image-base=0x7ff600000000 -Wl,--no-insert-timestamp)
 
 add_executable(ibolo64 src/cli/main.cpp src/cli/png.cpp src/cli/share.cpp src/cli/settings.cpp src/cli/systems.cpp
-  src/cli/translation_order.cpp)
+  src/cli/translation_order.cpp
+  src/devtools/cli.cpp src/devtools/port_forward.cpp src/devtools/preview_server.cpp src/devtools/watcher.cpp)
 target_include_directories(ibolo64 PRIVATE src)
 target_compile_definitions(ibolo64 PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00)
 target_compile_options(ibolo64 PRIVATE -Wall -Wextra)
-target_link_libraries(ibolo64 PRIVATE ole32 shell32 user32 uuid windowscodecs)
+target_link_libraries(ibolo64 PRIVATE ole32 shell32 user32 uuid windowscodecs ws2_32)
 target_link_options(ibolo64 PRIVATE -municode -static)
 
 # The control window. The command line does the work, so the two stay together.
