@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(ibolo64 VERSION 0.5.1 LANGUAGES C CXX ASM RC)
+project(ibolo64 VERSION 0.5.2 LANGUAGES C CXX ASM RC)
 
 if (NOT WIN32 OR NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
   message(FATAL_ERROR "Build with clang for x86_64 Windows (see scripts/build.ps1)")
