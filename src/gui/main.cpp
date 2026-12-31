@@ -6,20 +6,20 @@
 #include <windowsx.h>
 #include <commctrl.h>
 #include <dwmapi.h>
+#include <pdh.h>
 #include <shellapi.h>
 #include <shlobj.h>
 #include <shobjidl.h>
 #include <winhttp.h>
-#include <winternl.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <functional>
 #include <memory>
 #include <mutex>
-#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -68,7 +68,6 @@ struct Look {
   unsigned process = 0;
   int guests = 0;
   ULONGLONG age = 0;           // milliseconds since iOS was started
-  double own = 0;              // GB in memory that belong to its processes alone
   unsigned memory = 0;         // GB that iOS believes to have, from the next start on
   unsigned refresh = idw::refresh_choice::kOfThePhone;  // Hz, from the next start on
   idw::settings::Spoken language;
@@ -76,6 +75,7 @@ struct Look {
   bool camera = false, microphone = false, sound = true;
   bool graphics = true;        // the graphics card draws, from the next start on
   double used = 0, total = 0;  // GB of the computer
+  double processor = -1;       // percent of the computer's in use; below 0: not known yet
   std::vector<std::wstring> waiting;
   struct Row {
     std::wstring name, about;
@@ -119,32 +119,28 @@ bool g_import_busy = false, g_cancelled = false;
 std::wstring g_import_text;
 int g_import_percent = 0;
 
-double private_memory(const std::set<ULONG_PTR>& processes) {
-  // The first fields of SYSTEM_PROCESS_INFORMATION; winternl.h does not name them all.
-  struct Entry {
-    ULONG next, threads;
-    LONGLONG private_working_set;
-    char unused[40];
-    UNICODE_STRING name;
-    LONG priority;
-    ULONG_PTR id;
-  };
-  static_assert(offsetof(Entry, name) == 56 && offsetof(Entry, id) == 80);
-  constexpr NTSTATUS kTooSmall = static_cast<NTSTATUS>(0xC0000004);
-  std::vector<char> data(1 << 20);
-  ULONG size;
-  NTSTATUS status;
-  while ((status = NtQuerySystemInformation(SystemProcessInformation, data.data(), static_cast<ULONG>(data.size()), &size)) == kTooSmall)
-    data.resize(size + (1 << 16));
-  if (status) return 0;
-  LONGLONG sum = 0;
-  for (const char* at = data.data();;) {
-    const auto* e = reinterpret_cast<const Entry*>(at);
-    if (processes.count(e->id)) sum += e->private_working_set;
-    if (!e->next) break;
-    at += e->next;
+// Percent of the computer's processors in use since the last call, their speed counted in as in
+// Task Manager; below 0 when it is not known, as on the first call.
+double processor_use() {
+  constexpr ULONGLONG kShortest = 500;  // milliseconds; less says little
+  static std::mutex lock;
+  static PDH_HQUERY query;
+  static PDH_HCOUNTER counter;
+  static ULONGLONG at_before = 0;
+  static double last = -1;
+  const std::lock_guard hold(lock);
+  if (!query && (PdhOpenQueryW(nullptr, 0, &query) || PdhAddEnglishCounterW(query, L"\\Processor Information(_Total)\\% Processor Utility", 0, &counter))) {
+    if (query) PdhCloseQuery(query);
+    query = nullptr;
+    return -1;
   }
-  return static_cast<double>(sum) / (1ull << 30);
+  const ULONGLONG now = GetTickCount64();
+  if (at_before && now - at_before < kShortest) return last;
+  if (PdhCollectQueryData(query)) return last;
+  at_before = now;
+  PDH_FMT_COUNTERVALUE value;
+  if (!PdhGetFormattedCounterValue(counter, PDH_FMT_DOUBLE, nullptr, &value)) last = std::clamp(value.doubleValue, 0.0, 100.0);
+  return last;
 }
 ULONGLONG age_of(unsigned id) {
   const HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, id);
@@ -175,27 +171,22 @@ Look look() {
   out.microphone = idw::microphone_choice::read(places.root);
   out.sound = idw::sound_choice::read(places.root);
   out.graphics = idw::graphics_choice::read(places.root);
-  std::string answer, processes;
+  std::string answer;
   if (out.has_root) {
     idw::Session session(places.root, 200);
     out.busy = session.busy();
-    out.runs = session.runs() && session.ask({"status"}, &answer) && session.ask({"ps"}, &processes);
+    out.runs = session.runs() && session.ask({"status"}, &answer);
   }
   if (out.runs) {
     sscanf(answer.c_str(), "process %u\nguests %d", &out.process, &out.guests);
     out.age = age_of(out.process);
-    std::set<ULONG_PTR> ids{out.process};
-    for (size_t at = 0, end; (end = processes.find('\n', at)) != std::string::npos; at = end + 1) {
-      unsigned id;
-      if (sscanf(processes.c_str() + at, "%*d %u", &id) == 1) ids.insert(id);
-    }
-    out.own = private_memory(ids);
   }
   MEMORYSTATUSEX memory{};
   memory.dwLength = sizeof memory;
   GlobalMemoryStatusEx(&memory);
   out.total = static_cast<double>(memory.ullTotalPhys) / (1ull << 30);
   out.used = static_cast<double>(memory.ullTotalPhys - memory.ullAvailPhys) / (1ull << 30);
+  out.processor = processor_use();
   for (const fs::path& app : places.waiting_apps()) out.waiting.push_back(app.wstring());
   return out;
 }
@@ -528,9 +519,9 @@ void paint() {
     for (const auto& group : kGroups) c.text(say(group.name), at(kLeft, group.y, kAcross, 22), g_small, g_colors.faint, kLine);
     c.box(at(kLeft, 130, kAcross, 62), 10, g_colors.card, g_colors.line);
     const std::wstring none = L"—";
-    const std::wstring values[] = {g_look.runs ? std::to_wstring(g_look.guests) : none, g_look.runs ? gigabytes(g_look.own) + L" GB" : none,
+    const std::wstring values[] = {g_look.runs ? std::to_wstring(g_look.guests) : none, g_looked && g_look.processor >= 0 ? std::to_wstring(std::lround(g_look.processor)) + L"%" : none,
                                    g_looked ? gigabytes(g_look.used) + L" / " + gigabytes(g_look.total) + L" GB" : none};
-    const wchar_t* names[] = {say(t::kProcesses), say(t::kOwnMemory), say(t::kUsedMemory)};
+    const wchar_t* names[] = {say(t::kProcesses), say(t::kProcessorUse), say(t::kUsedMemory)};
     constexpr int kFrom[] = {0, 110, 260}, kSize[] = {110, 150, 180};
     static_assert(kFrom[2] + kSize[2] == kAcross);
     for (int i = 0; i < 3; ++i) {

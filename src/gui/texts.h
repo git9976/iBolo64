@@ -54,7 +54,7 @@ inline constexpr Text kAppsAndFiles{L"应用和文件", L"App 與檔案", L"Apps
 inline constexpr Text kCameraAndSound{L"相机和声音", L"相機與聲音", L"Camera and sound", L"カメラとサウンド", L"카메라 및 소리"};
 inline constexpr Text kSystemSettings{L"系统设置", L"系統設定", L"System settings", L"システム設定", L"시스템 설정"};
 inline constexpr Text kProcesses{L"进程", L"處理程序", L"Processes", L"プロセス", L"프로세스"};
-inline constexpr Text kOwnMemory{L"内存占用（不含共享）", L"記憶體用量（不含共用）", L"Memory (excl. shared)", L"メモリ（共有を除く）", L"메모리(공유 제외)"};
+inline constexpr Text kProcessorUse{L"电脑 CPU 占用", L"電腦 CPU 使用率", L"PC CPU in use", L"PC の CPU 使用率", L"PC CPU 사용량"};
 inline constexpr Text kUsedMemory{L"电脑内存占用", L"電腦記憶體使用量", L"PC memory in use", L"PC のメモリ使用量", L"PC 메모리 사용량"};
 inline constexpr Text kDownload{L"下载 IPSW", L"下載 IPSW", L"Download IPSW", L"IPSW をダウンロード", L"IPSW 다운로드"};
 inline constexpr Text kDownloadOpened{L"已在浏览器中打开 Apple 的下载链接，文件约 11.4 GB。下载完成后，请将文件拖放到此窗口。",

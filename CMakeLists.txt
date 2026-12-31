@@ -127,7 +127,7 @@ add_executable(ibolo64w WIN32 src/gui/main.cpp src/cli/share.cpp src/cli/setting
 target_include_directories(ibolo64w PRIVATE src)
 target_compile_definitions(ibolo64w PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00 "IBOLO64_VERSION=L\"${PROJECT_VERSION}\"")
 target_compile_options(ibolo64w PRIVATE -Wall -Wextra)
-target_link_libraries(ibolo64w PRIVATE comctl32 dwmapi gdi32 gdiplus ntdll ole32 shell32 user32 uuid winhttp)
+target_link_libraries(ibolo64w PRIVATE comctl32 dwmapi gdi32 gdiplus ole32 pdh shell32 user32 uuid winhttp)
 target_link_options(ibolo64w PRIVATE -municode -static)
 add_dependencies(ibolo64w ibolo64)
 
