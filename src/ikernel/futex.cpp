@@ -115,7 +115,7 @@ DWORD wait_event(HANDLE event, int64_t ns) {
 // Memory shared at one address lies above the guest's range.
 Key key_of_word(const std::atomic<uint32_t>* word) {
   const auto address = reinterpret_cast<uint64_t>(word);
-  if (address >= guest_space::kHi && address < uint64_t{1} << 40) return {uint64_t{1} << 62, address};
+  if (address >= guest_space::g_hi && address < uint64_t{1} << 40) return {uint64_t{1} << 62, address};
   return {uint64_t{1} << 63 | GetCurrentProcessId(), address};
 }
 

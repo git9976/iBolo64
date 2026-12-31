@@ -10,7 +10,7 @@ namespace idroid::vm {
 
 inline constexpr uint64_t kPage = idw::guest_space::kPage;
 inline constexpr uint64_t kGuestLo = idw::guest_space::kLo;
-inline uint64_t guest_hi() { return idw::guest_space::kHi; }
+inline uint64_t guest_hi() { return idw::guest_space::g_hi; }
 
 using idw::guest_space::round_down;
 using idw::guest_space::round_up;

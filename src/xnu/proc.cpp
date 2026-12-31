@@ -13,6 +13,7 @@
 
 #include "ikernel/channels.h"
 #include "ikernel/file_locks.h"
+#include "identity.h"
 #include "kernel/iokit.h"
 #include "kernel/iosurface.h"
 #include "kernel/ipc.h"
@@ -474,6 +475,13 @@ int kill(int32_t which, int signal) {
   }
   return error;
 }
+void signal_group(int32_t group, int signal) {
+  if (group <= 0) return;
+  const SignalInfo info{0, 0, 0, 0};
+  shm::Hold hold(g_table->lock);
+  for (Proc& p : g_table->procs)
+    if (p.pid && !p.ended && p.group == group) post(p, signal, info);
+}
 void send_signal(int32_t pid, int signal, const SignalInfo& info) {
   with(pid, [&](Proc& p) { post(p, signal, info); });
 }
@@ -867,6 +875,12 @@ uint64_t memory_left() {
   const uint64_t used = g_table->memory_used.load();
   // Of what the processes have to themselves, all together: as on a phone.
   const uint64_t limit = mig::memsize();
+  // A Mac swaps, and its processes weigh far more here than on a Mac: it is short when the PC is.
+  if (identity::mac()) {
+    MEMORYSTATUSEX status{};
+    status.dwLength = sizeof status;
+    if (GlobalMemoryStatusEx(&status)) return std::min<uint64_t>(status.ullAvailPhys, limit);
+  }
   return used < limit ? limit - used : 0;
 }
 

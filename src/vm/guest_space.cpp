@@ -18,7 +18,6 @@
 namespace idw::guest_space {
 namespace {
 
-constexpr uint64_t kPages = (kHi - kLo) / kPage;
 constexpr uint64_t kHostPage = 0x1000;
 constexpr uint8_t kUsed = 0x80;
 // Reserved only: a program may map far more than it touches, and the host counts every page it
@@ -33,6 +32,7 @@ constexpr uint64_t kDefaultHint = 0x310000000ull;  // above the shared cache
 
 // One byte per guest page: kUsed plus its protection. Zero pages cost nothing.
 std::atomic<uint8_t>* g_pages;
+Missing g_missing;
 SRWLOCK g_lock = SRWLOCK_INIT;
 
 enum class Backing : uint8_t {
@@ -228,6 +228,11 @@ bool make_writable(uint64_t address) {
   }
   for (uint64_t a = from; a < to; a += kPage) g_pages[index_of(a)].fetch_and(static_cast<uint8_t>(~kClean));
   return true;
+}
+
+// Maps what another process left here, if the range lies where such memory goes. Without the lock.
+bool brought(uint64_t address, uint64_t size) {
+  return g_missing && address < kGivenHi && size <= kGivenHi && address + size > kGivenLo && g_missing(address, size);
 }
 
 // accessible() with the lock held.
@@ -465,6 +470,7 @@ LONG CALLBACK on_fault(EXCEPTION_POINTERS* info) {
   const uint64_t address = e.ExceptionInformation[1];
   const bool write = e.ExceptionInformation[0] == 1;
   if (!contains(address, 1)) return EXCEPTION_CONTINUE_SEARCH;
+  if (!(g_pages[index_of(address)].load() & kUsed) && brought(address, 1)) return EXCEPTION_CONTINUE_EXECUTION;
   Shared guard;
   const uint8_t page = g_pages[index_of(address)].load();
   if (!(page & kUsed) || !(page & (write ? kWrite : kRead | kWrite | kExec))) return EXCEPTION_CONTINUE_SEARCH;
@@ -482,7 +488,9 @@ uint64_t find_free(uint64_t hint, uint64_t size) {
     auto it = g_free.upper_bound(from);
     if (it != g_free.begin()) --it;
     for (; it != g_free.end(); ++it) {
-      const uint64_t start = std::max(it->first, from), end = it->first + it->second;
+      uint64_t start = std::max(it->first, from);
+      const uint64_t end = it->first + it->second;
+      if (start < kGivenHi && start + size > kGivenLo) start = kGivenHi;
       if (start < end && end - start >= size) return start;
     }
     return 0;
@@ -499,25 +507,26 @@ bool load_function(HMODULE module, const char* name, F* out) {
 
 }  // namespace
 
-bool reserve() {
+bool reserve(uint64_t hi) {
   if (g_pages) return true;
+  g_hi = hi;
   const HMODULE module = GetModuleHandleW(L"kernelbase.dll");
   if (!load_function(module, "VirtualAlloc2", &g_alloc2) || !load_function(module, "MapViewOfFile3", &g_map3) ||
       !load_function(module, "UnmapViewOfFile2", &g_unmap2))
     return false;
-  void* table = VirtualAlloc(nullptr, kPages, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+  void* table = VirtualAlloc(nullptr, (g_hi - kLo) / kPage, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
   if (!table) return false;
-  if (!g_alloc2(nullptr, host(kLo), kHi - kLo, MEM_RESERVE | MEM_RESERVE_PLACEHOLDER, PAGE_NOACCESS, nullptr, 0)) {
+  if (!g_alloc2(nullptr, host(kLo), g_hi - kLo, MEM_RESERVE | MEM_RESERVE_PLACEHOLDER, PAGE_NOACCESS, nullptr, 0)) {
     VirtualFree(table, 0, MEM_RELEASE);
     return false;
   }
-  g_free[kLo] = kHi - kLo;
+  g_free[kLo] = g_hi - kLo;
   g_pages = static_cast<std::atomic<uint8_t>*>(table);
   return AddVectoredExceptionHandler(1, on_fault) != nullptr;
 }
 
 uint64_t map(uint64_t address, uint64_t size, uint32_t prot, bool fixed, bool shared) {
-  if (!size || size > kHi - kLo) return 0;
+  if (!size || size > g_hi - kLo) return 0;
   size = round_up(size);
   if (fixed && !aligned_range(address, size)) return 0;
   // Shared memory can fail for want of memory: ask before anything is replaced.
@@ -555,10 +564,10 @@ uint64_t map(uint64_t address, uint64_t size, uint32_t prot, bool fixed, bool sh
 }
 
 uint64_t map_between(uint64_t low, uint64_t high, uint64_t hint, uint64_t alignment, uint64_t size, uint32_t prot) {
-  if (!size || size > kHi - kLo) return 0;
+  if (!size || size > g_hi - kLo) return 0;
   size = round_up(size);
   low = std::max(low, kLo);
-  high = std::min(high, kHi);
+  high = std::min(high, g_hi);
   auto search = [&](uint64_t from) -> uint64_t {
     auto it = g_free.upper_bound(from);
     if (it != g_free.begin()) --it;
@@ -583,7 +592,7 @@ uint64_t map_between(uint64_t low, uint64_t high, uint64_t hint, uint64_t alignm
 
 uint64_t map_file(uint64_t address, uint64_t size, uint32_t prot, bool fixed, bool shared, void* file,
                   uint64_t offset) {
-  if (!size || size > kHi - kLo || (offset & (kPage - 1))) return 0;
+  if (!size || size > g_hi - kLo || (offset & (kPage - 1))) return 0;
   size = round_up(size);
   if (fixed && !aligned_range(address, size)) return 0;
   LARGE_INTEGER length;
@@ -691,9 +700,16 @@ bool zero(uint64_t address, uint64_t size) {
   return true;
 }
 
+void on_missing(Missing missing) { g_missing = missing; }
+
 bool accessible(uint64_t address, uint64_t size, bool write) {
-  Shared guard;
-  return usable(address, size, write);
+  for (bool first = true;; first = false) {
+    {
+      Shared guard;
+      if (usable(address, size, write)) return true;
+    }
+    if (!first || !brought(address, size)) return false;
+  }
 }
 
 bool executable(uint64_t address) {
@@ -704,19 +720,31 @@ bool executable(uint64_t address) {
 bool copy_in(void* to, uint64_t from, size_t size) {
   if (!size) return true;
   from = untagged(from);
-  Shared guard;
-  if (!usable(from, size, false)) return false;
-  memcpy(to, host(from), size);
-  return true;
+  for (bool first = true;; first = false) {
+    {
+      Shared guard;
+      if (usable(from, size, false)) {
+        memcpy(to, host(from), size);
+        return true;
+      }
+    }
+    if (!first || !brought(from, size)) return false;
+  }
 }
 
 bool copy_out(uint64_t to, const void* from, size_t size) {
   if (!size) return true;
   to = untagged(to);
-  Shared guard;
-  if (!usable(to, size, true)) return false;
-  memcpy(host(to), from, size);
-  return true;
+  for (bool first = true;; first = false) {
+    {
+      Shared guard;
+      if (usable(to, size, true)) {
+        memcpy(host(to), from, size);
+        return true;
+      }
+    }
+    if (!first || !brought(to, size)) return false;
+  }
 }
 
 bool create_object(uint64_t size, Object* out) {
@@ -788,7 +816,7 @@ bool map_object(uint64_t address, uint64_t size, uint32_t prot, const Object& ob
 
 bool extent(uint64_t at, Extent* out) {
   at = std::max(round_down(at), kLo);
-  if (at >= kHi) return false;
+  if (at >= g_hi) return false;
   Shared guard;
   auto it = g_regions.upper_bound(at);
   if (it != g_regions.begin() && std::prev(it)->first + std::prev(it)->second.size > at) --it;

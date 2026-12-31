@@ -26,4 +26,7 @@ void go(Start* start);
 // execve() and posix_spawn(). False when `number` is neither.
 bool call(int number, const uint64_t* a, files::Result* result);
 
+// The calling program gives its place to `program`, as with execve(). Returns when it cannot.
+void run_instead(const std::string& program, const std::vector<std::string>& arguments);
+
 }  // namespace idw::ikernel::exec

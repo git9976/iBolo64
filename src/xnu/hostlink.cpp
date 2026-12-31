@@ -7,6 +7,7 @@
 
 #include <atomic>
 
+#include "identity.h"
 #include "iokit_host.h"
 #include "panel.h"
 
@@ -43,7 +44,12 @@ void* take_input(void*) {
         continue;
       }
       Input in{};
-      in.kind = e.kind == panel::Event::kTouch ? Input::kTouch : e.kind == panel::Event::kKey ? Input::kKey : Input::kKeyboardKey;
+      // A Mac's keyboard is built in: its keys go the way of the buttons.
+      in.kind = e.kind == panel::Event::kTouch     ? Input::kTouch
+                : e.kind == panel::Event::kPointer ? Input::kPointer
+                : e.kind == panel::Event::kWheel   ? Input::kWheel
+                : e.kind == panel::Event::kKey || identity::mac() ? Input::kKey
+                                                                  : Input::kKeyboardKey;
       in.source = kWindow;
       in.a = e.a;
       in.b = e.b;
@@ -85,8 +91,11 @@ void changed(bool on_gpu) {
   if (!on_gpu) copy_picture();
 }
 void color_matrix(const float*) {}
-void cursor_image(uint32_t, uint32_t, const uint8_t*) {}
-void cursor_pos(int32_t, int32_t, uint32_t, uint32_t, uint32_t, uint32_t, bool) {}
+// The Mac's pointer. Follows iDroid's kernel/hostlink.cpp.
+void cursor_image(uint32_t width, uint32_t height, const uint8_t* rgba) { panel::cursor_image(width, height, rgba); }
+void cursor_pos(int32_t x, int32_t y, uint32_t width, uint32_t height, uint32_t, uint32_t, bool visible) {
+  panel::cursor_at(x, y, width, height, visible);
+}
 
 void sensor_interval(Sensor, uint32_t) {}
 bool sensor_interval_of(Sensor, uint32_t*) { return false; }

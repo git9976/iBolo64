@@ -14,6 +14,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "identity.h"
 #include "log.h"
 #include "proc.h"
 
@@ -41,6 +42,9 @@ bool core(std::string_view path) {
       "fontservicesd", "keybagd", "usermanagerd", "MobileFileIntegrity", "apfs_iosd", "syslogd", "bluetoothd", "wifid",
       "WirelessRadioManagerd", "PerfPowerServices", "seld", "aonsensed", "coreauthd", "amfid", "xpcproxy",
       "cameracaptured", "chronod",
+      // A Mac's: its screen and the session of its user end with them.
+      "WindowServer", "loginwindow", "Dock", "Finder", "hidd", "logind", "coreservicesd", "opendirectoryd", "authd",
+      "secinitd", "syspolicyd", "diskarbitrationd", "launchservicesd", "coreaudiod",
   };
   const std::string_view name = path.substr(path.rfind('/') + 1);
   return std::find(std::begin(kNames), std::end(kNames), name) != std::end(kNames);
@@ -61,6 +65,9 @@ bool application(std::string_view path) {
 // The lowest goes first; -1: not at this level.
 int tier(const proc::Work& p, int level, uint64_t now) {
   if (p.priority > kBackground) return -1;
+  // A Mac swaps and ends next to nothing: its wallpaper never, more than widgets only when the PC is all but full.
+  if (identity::mac() && (has(p.path, "Wallpaper") || has(p.path, "wallpaper") || (level >= kCritical && !on_demand(p.path))))
+    return -1;
   if (on_demand(p.path)) return 0;
   if (application(p.path)) return level < kOnDemand && p.priority >= 0 && now - p.priority_at >= kLeftMs ? 1 : -1;
   if (level >= kSevere) return -1;

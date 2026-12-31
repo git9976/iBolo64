@@ -189,7 +189,7 @@ int map_image(const std::wstring& host_path, Kind kind, uint64_t lowest, Image* 
                       read_at<uint64_t>(c + 48), read_at<uint32_t>(c + 60) & 7};
       if (!s.size || (kind == Kind::kExecutable && s.address < space::kLo)) continue;  // __PAGEZERO
       if (s.file_offset > size || s.file_size > size - s.file_offset || s.file_size > s.size ||
-          s.address > space::kHi || s.size > space::kHi)
+          s.address > space::g_hi || s.size > space::g_hi)
         return kEnoexec;
       segments.push_back(s);
       data_commands.emplace_back(c, length);

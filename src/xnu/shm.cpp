@@ -16,7 +16,7 @@ namespace {
 
 namespace futex = idw::ikernel::futex;
 
-constexpr uint64_t kBase = 0x2000000000ull;  // above the guest's range
+constexpr uint64_t kBase = 0x3800000000ull;  // above the guest's range, a Mac's too, and the translations
 constexpr uint64_t kSize = 2ull << 30;       // address space; every process pays 1/512 of it in page tables
 constexpr uint64_t kStep = 1 << 20;          // memory is added in steps of this
 constexpr size_t kHeader = 16;

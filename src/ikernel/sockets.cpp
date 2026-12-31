@@ -16,6 +16,7 @@
 #include "ikernel/interfaces.h"
 #include "ikernel/parcels.h"
 #include "ikernel/path.h"
+#include "ikernel/tty.h"
 #include "kernel/gen/trap_names.inc"
 #include "kernel/ipc.h"
 #include "vm/guest_space.h"
@@ -763,6 +764,7 @@ int open_silent(FileRef* out) {
 }
 
 Result transfer(File& file, void* memory, uint32_t size, bool write) {
+  if (Result of_terminal; tty::transfer(file, memory, size, write, &of_terminal)) return of_terminal;
   if (write) {
     uint64_t sent;
     const std::vector<uint8_t> data(static_cast<uint8_t*>(memory), static_cast<uint8_t*>(memory) + size);
@@ -791,6 +793,7 @@ bool file_control(File& file, uint32_t command, uint64_t argument, Result* resul
 }
 
 Result device_control(File& file, uint32_t request, uint64_t argument) {
+  if (Result of_terminal; tty::control(file, request, argument, &of_terminal)) return of_terminal;
   const channels::Info info = channels::info(file.channel);
   switch (request) {
     case 0x8004667E: {  // FIONBIO
@@ -827,6 +830,7 @@ Result device_control(File& file, uint32_t request, uint64_t argument) {
 }
 
 void describe(const File& file, FileInfo* out) {
+  if (tty::describe(file, out)) return;
   const channels::Info info = channels::info(file.channel);
   *out = {};
   out->mode = info.pipe ? kModeFifo | 0600 : kModeSocket | 0666;

@@ -16,6 +16,7 @@
 #include "vm/guest_space.h"
 #include "wrappers/guest_cpu.h"
 #include "xnu/gpu.h"
+#include "xnu/identity.h"
 
 namespace idw::ikernel::shared_cache {
 namespace {
@@ -23,7 +24,10 @@ namespace {
 namespace space = guest_space;
 
 constexpr int kEnoent = 2, kEnoexec = 8, kEnomem = 12;
-constexpr char kDirectory[] = "/System/Cryptexes/OS/System/Library/Caches/com.apple.dyld";
+// The cache's place in the OS cryptex, for iOS and for macOS (as iDroid's kernel/loader.cpp).
+const char* directory_of_cache() {
+  return idroid::identity::mac() ? "/System/Cryptexes/OS/System/Library/dyld" : "/System/Cryptexes/OS/System/Library/Caches/com.apple.dyld";
+}
 constexpr char kCryptex[] = "/System/Cryptexes/OS";
 constexpr char kMainFile[] = "dyld_shared_cache_arm64e";
 
@@ -159,7 +163,7 @@ bool is_subcache(const wchar_t* name) {
 int map(Info* out) {
   path::Resolved main_file;
   g_info = {};
-  g_info.path = std::string(kDirectory) + "/" + kMainFile;
+  g_info.path = std::string(directory_of_cache()) + "/" + kMainFile;
   if (int error = path::resolve(g_info.path, true, &main_file)) return error;
   Header header;
   uint64_t base = UINT64_MAX;
@@ -187,8 +191,9 @@ int map(Info* out) {
 
   namespace gpu = idroid::gpu;
   const bool kept = gpu::present() && gpu::kept_from_here();
-  if (gpu::present()) restore_metal_compositor();
-  else apply_words(directory + L"idroid-cpu", header);
+  // macOS has none of iOS's changes for a window server without the graphics card.
+  if (!gpu::present()) apply_words(directory + L"idroid-cpu", header);
+  else if (!idroid::identity::mac()) restore_metal_compositor();
   apply_words(directory + L"idroid-always", header);
   if (!gpu::present() || kept) apply_words(directory + L"idroid-cpu-apps", header);
 
@@ -207,7 +212,7 @@ int map(Info* out) {
 
 uint64_t signature() {
   path::Resolved main_file;
-  if (path::resolve(std::string(kDirectory) + "/" + kMainFile, true, &main_file)) return 0;
+  if (path::resolve(std::string(directory_of_cache()) + "/" + kMainFile, true, &main_file)) return 0;
   WIN32_FIND_DATAW entry;
   const std::wstring directory = main_file.host.substr(0, main_file.host.find_last_of(L"\\/") + 1);
   const HANDLE find = FindFirstFileW((directory + L"*").c_str(), &entry);

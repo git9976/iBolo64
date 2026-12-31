@@ -13,12 +13,18 @@
 #include <string>
 #include <vector>
 
+#include "base/mac_choice.h"
+#include "base/mac_display.h"
+#include "base/mac_glass.h"
+#include "base/mac_keyboard.h"
+#include "base/pointer_choice.h"
 #include "base/camera_choice.h"
 #include "base/graphics_choice.h"
 #include "base/memory_choice.h"
 #include "base/microphone_choice.h"
 #include "base/refresh_choice.h"
 #include "base/serial_choice.h"
+#include "base/sip_choice.h"
 #include "base/sound_choice.h"
 #include "cli/keys.h"
 #include "cli/png.h"
@@ -42,7 +48,8 @@ constexpr char kUsage[] =
     "\n"
     "  systems                   the systems of this computer; * is the one that commands are for\n"
     "  import FILE.ipsw [NAME]   make a system out of a firmware file; the others stay as they are.\n"
-    "                            Or out of a folder with the files of one that are needed\n"
+    "                            Or out of a folder with the files of one that are needed. Apple's\n"
+    "                            UniversalMac firmware makes a macOS system\n"
     "  use NAME                  the system that commands are for from now on\n"
     "  folder                    where the systems are\n"
     "    folder PLACE            another folder from now on, or \"default\"; the systems stay where they are\n"
@@ -67,6 +74,13 @@ constexpr char kUsage[] =
     "                            runs only while iOS uses it. test: a test picture instead\n"
     "  microphone [on|off]       whether iOS hears the PC's microphone. It is off at first\n"
     "  sound [on|off]            whether the PC plays the sound of iOS\n"
+    "  resolution [WIDTHxHEIGHT] the size of a Mac's screen, from the next start on\n"
+    "  scale [auto|100..300]     how large a Mac's things are, in percent (auto: as in Windows)\n"
+    "  keyboard [windows|NAME]   the layout of a Mac's keyboard; as in Windows unless one is named\n"
+    "  pointer [mouse|touch]     whether the PC's mouse is a Mac's pointer, or a finger on its screen\n"
+    "  glass [on|off]            macOS's Liquid Glass, off at first: it may reduce graphics performance\n"
+    "  sip [on|off]              macOS's System Integrity Protection, on at first. off: programs of the\n"
+    "                            Mac can change, and break, the system\n"
     "  graphics [on|off]         whether the graphics card draws, from the next start on. Off is slower, but helps\n"
     "                            where iOS does not start or shows no picture with it. Without a word: what is set\n"
     "  clean                     delete the temporary files that earlier starts of iOS have left; it must be off\n"
@@ -297,6 +311,12 @@ int device_command(const Places& places, const std::vector<std::wstring>& words)
 
 // What waits for a start. It says what does not work; that does not keep iOS from starting.
 bool prepare(const Places& places) {
+  if (idw::systems::is_mac(places.root)) {
+    std::string wrong;
+    if (idw::systems::prepare_mac(places, &wrong)) return true;
+    fail(wrong);
+    return false;
+  }
   const std::string wrong = idw::settings::apply(places);
   if (!wrong.empty()) fail(wrong);
   const bool ready = !has_installer(places) || to_installer(places);
@@ -309,6 +329,7 @@ int install_command(const Places& places, bool running, const std::vector<std::w
     for (const fs::path& app : places.waiting_apps()) say(to_utf8(app) + ": waits");
     return 0;
   }
+  if (idw::systems::is_mac(places.root)) return fail("apps of iOS (.ipa) cannot be installed in macOS");
   if (!has_installer(places))
     return fail("missing: " + to_utf8(places.part(kInstaller)) + " or " + to_utf8(places.part(kRegister)) + " (see README.md)");
   int code = 0;
@@ -363,7 +384,10 @@ int start_command(const Places& places) {
     std::string status;
     Session session(places.root);
     if (session.runs() && session.ask({"status"}, &status)) {
-      say("iOS starts; the home screen follows after about a minute; the first time, or after an update, after several.\nlog: " + to_utf8(log));
+      if (idw::systems::is_mac(places.root))
+        say("macOS starts; the login window follows after several minutes (user darwin, password darwin).\nlog: " + to_utf8(log));
+      else
+        say("iOS starts; the home screen follows after about a minute; the first time, or after an update, after several.\nlog: " + to_utf8(log));
       return 0;
     }
   }
@@ -593,6 +617,74 @@ int wmain(int argc, wchar_t** argv) {
       return fail("refresh: 60, 90 or 120", 2);
     if (!choice::write(places.root, static_cast<unsigned>(value))) return fail("cannot write " + to_utf8(idw::beside_root::file(places.root, choice::kFile)));
     if (Session(places.root).runs()) say("from the next start on");
+    return 0;
+  }
+  if (words[0] == L"resolution" || words[0] == L"pointer" || words[0] == L"sip" || words[0] == L"glass" || words[0] == L"scale" || words[0] == L"keyboard") {
+    if (!idw::systems::is_mac(places.root)) return fail(to_utf8(words[0]) + " is a setting of macOS");
+    if (words.size() > 2) return fail(to_utf8(words[0]) + " takes one value", 2);
+    const std::wstring& root_of = places.root.wstring();
+    if (words[0] == L"keyboard") {
+      namespace keyboard = idw::mac_keyboard;
+      if (words.size() == 1) {
+        const auto* now = keyboard::chosen(root_of);
+        say(std::string(now ? now->name : "windows") + "\n");
+        for (const auto& layout : keyboard::kLayouts) say(std::string("  ") + layout.name);
+        return 0;
+      }
+      const auto* layout = keyboard::named(to_utf8(words[1]));
+      if (!layout && words[1] != L"windows") return fail("no such layout (ibolo64 keyboard lists them)", 2);
+      if (!keyboard::write(root_of, layout)) return fail("cannot save this");
+    } else if (words[0] == L"scale") {
+      namespace display = idw::mac_display;
+      if (words.size() == 1) {
+        const unsigned now = display::read(root_of);
+        say(now ? std::to_string(now).c_str() : "auto");
+        return 0;
+      }
+      unsigned percent = 0;
+      for (const unsigned size : display::kSizes)
+        if (words[1] == std::to_wstring(size)) percent = size;
+      if (!percent && words[1] != L"auto") return fail("scale: auto, 100, 125, 150, 175, 200, 250 or 300", 2);
+      if (!display::write(root_of, percent)) return fail("cannot save this");
+    } else if (words[0] == L"pointer") {
+      if (words.size() == 1) {
+        say(idw::pointer_choice::touch(root_of) ? "touch" : "mouse");
+        return 0;
+      }
+      if (words[1] != L"mouse" && words[1] != L"touch") return fail("pointer: mouse or touch", 2);
+      if (!idw::pointer_choice::write(root_of, words[1] == L"touch")) return fail("cannot save this");
+    } else if (words[0] == L"glass") {
+      if (words.size() == 1) {
+        say(idw::mac_glass::on(root_of) ? "on" : "off");
+        return 0;
+      }
+      if (words[1] != L"on" && words[1] != L"off") return fail("glass: on or off", 2);
+      if (!idw::mac_glass::write(root_of, words[1] == L"on")) return fail("cannot save this");
+      if (words[1] == L"on") say("warning: Liquid Glass may reduce graphics performance. It is best left off.");
+    } else if (words[0] == L"sip") {
+      if (words.size() == 1) {
+        say(idw::sip_choice::off(root_of) ? "off" : "on");
+        return 0;
+      }
+      if (words[1] != L"on" && words[1] != L"off") return fail("sip: on or off", 2);
+      if (!idw::sip_choice::write(root_of, words[1] == L"off")) return fail("cannot save this");
+      if (words[1] == L"off")
+        say("warning: with SIP off, every program of this Mac, harmful ones too, can change or delete the system.\n"
+            "A change can keep macOS from starting, and turning SIP on again does not undo it.");
+    } else {
+      const auto text = [](const idw::mac_choice::Panel& p) { return std::to_string(p.width) + "x" + std::to_string(p.height); };
+      const auto now = idw::mac_choice::read(root_of);
+      if (words.size() == 1) {
+        say(text(now) + "\n");
+        for (const auto& p : idw::mac_choice::kPanels) say("  " + text(p));
+        return 0;
+      }
+      const auto* found = std::find_if(std::begin(idw::mac_choice::kPanels), std::end(idw::mac_choice::kPanels),
+                                       [&](const auto& p) { return text(p) == to_utf8(words[1]); });
+      if (found == std::end(idw::mac_choice::kPanels)) return fail("no such resolution (ibolo64 resolution lists them)", 2);
+      if (!idw::mac_choice::write(root_of, *found)) return fail("cannot save this");
+    }
+    if (Session(places.root).runs()) say(words[0] == L"scale" ? "it applies at once" : "from the next start on");
     return 0;
   }
   if (words[0] == L"language" || words[0] == L"serial") return setting_command(places, words);

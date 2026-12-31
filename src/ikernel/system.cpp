@@ -24,6 +24,7 @@
 #include "ikernel/sysctl.h"
 #include "kernel/gen/trap_names.inc"
 #include "vm/guest_space.h"
+#include "xnu/identity.h"
 #include "xnu/proc.h"
 
 namespace idw::ikernel::system {
@@ -35,6 +36,17 @@ namespace space = guest_space;
 
 constexpr int kEperm = 1, kEfault = 14, kEinval = 22, kEnotsup = 45;
 
+// What SIP allows. On: follows iDroid's kernel/bsd_misc.cpp. Off: everything but
+// CSR_ALLOW_APPLE_INTERNAL (0x10).
+Result csr_call(uint64_t operation, uint64_t address, uint64_t size) {
+  const uint32_t config = idroid::identity::sip_off() ? 0xFEF : 0;
+  if (!address || size < sizeof config) return {kEperm};
+  if (operation == 1) return {space::copy_out(address, &config, sizeof config) ? 0 : kEfault};  // the active configuration
+  uint32_t asked = 0;
+  if (operation || !idroid::identity::sip_off()) return {kEperm};
+  if (!space::copy_in(&asked, address, sizeof asked)) return {kEfault};
+  return {(config & asked) == asked ? 0 : kEperm};
+}
 Result get_entropy(uint64_t to, uint64_t size) {
   uint32_t bytes[64];
   if (size > sizeof bytes) return {kEinval};
@@ -199,11 +211,7 @@ bool call(int number, const uint64_t* a, Result* result) {
       return true;
     }
     case B___mac_syscall: *result = policy::call(a); return true;
-    case B_csrctl: {
-      const uint32_t config = 0;  // every protection is on
-      *result = a[0] == 1 && a[1] && a[2] >= 4 ? Result{space::copy_out(a[1], &config, 4) ? 0 : kEfault} : Result{kEperm};
-      return true;
-    }
+    case B_csrctl: *result = csr_call(a[0], a[1], a[2]); return true;
     case B_getentropy: *result = get_entropy(a[0], a[1]); return true;
     default: return false;
   }

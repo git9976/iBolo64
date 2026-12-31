@@ -14,6 +14,7 @@
 
 #include "ikernel/commpage.h"
 #include "ikernel/parcels.h"
+#include "ikernel/tty.h"
 #include "kernel/ipc.h"
 #include "xnu/proc.h"
 #include "xnu/shm.h"
@@ -47,6 +48,7 @@ struct Name {
 struct Message {
   Message* next;
   uint32_t size, taken, room;
+  bool end_of_file;  // of a terminal: the reader gets nothing, once
   uint32_t parcel_count;
   uint32_t parcels[kMaxParcels];
   Name from;
@@ -79,6 +81,8 @@ struct End {
   Options options;
   uint32_t parcels;  // that carry it, and 1 while it waits to be accepted
   uint32_t shares;
+  uint32_t terminal;  // the one it is an end of, or 0
+  bool master, opened;  // which end; a slave's has had a holder
   uint16_t share[ipc::kMaxTasks];
   uint32_t watchers[ipc::kMaxTasks / 32];
 };
@@ -114,9 +118,10 @@ struct Hold {
   ~Hold() {
     g_table->lock.unlock();
     for (const uint32_t parcel : dropped) parcels::drop(parcel);
+    for (const uint32_t terminal : hung_up) tty::master_closed(terminal);
   }
   Hold(const Hold&) = delete;
-  std::vector<uint32_t> dropped;
+  std::vector<uint32_t> dropped, hung_up;
 };
 
 // Everything below runs with the lock held, up to the end of this namespace.
@@ -222,10 +227,18 @@ void close_if_unused(End& e, Hold& hold) {
     });
   } else if (End* const peer = peer_of(e)) {
     // Data that was never read tells the sender so.
-    part(*peer, e.first && !e.pipe ? kEconnreset : 0);
+    part(*peer, e.first && !e.pipe && !e.terminal ? kEconnreset : 0);
   }
+  if (e.terminal && e.master) hold.hung_up.push_back(e.terminal);
   drop_messages(e, hold);
   shm::free(&e);
+}
+
+// A terminal's slave that nothing has open any more: the master reads to the end.
+void unheld(End& e) {
+  if (!e.terminal || e.master || !e.opened || e.shares) return;
+  e.write_shut = true;
+  if (End* const peer = peer_of(e)) changed(*peer);
 }
 
 uint32_t room_of(const End& e) { return e.options.receive_size - std::min(e.bytes, e.options.receive_size); }
@@ -254,6 +267,7 @@ bool append(End& to, const uint8_t* data, uint32_t size, const Name& from, const
     m->size = size;
     m->taken = 0;
     m->room = capacity;
+    m->end_of_file = false;
     m->parcel_count = static_cast<uint32_t>(parcels.size());
     std::copy(parcels.begin(), parcels.end(), m->parcels);
     m->from = from;
@@ -580,13 +594,19 @@ void hold_for_this(uint32_t id) {
 }
 void hold_for(int task, uint32_t id) {
   Hold hold;
-  share(at(id), task);
+  End& e = at(id);
+  share(e, task);
+  if (e.terminal && !e.master) {
+    e.opened = true;
+    e.write_shut = false;
+  }
 }
 void release_for(int task, uint32_t id) {
   Hold hold;
   End& e = at(id);
   --e.share[task];
   --e.shares;
+  unheld(e);
   close_if_unused(e, hold);
 }
 void hold_for_parcel(uint32_t id) {
@@ -600,6 +620,36 @@ void release_from_parcel(uint32_t id) {
   close_if_unused(e, hold);
 }
 
+void set_terminal(uint32_t id, uint32_t terminal, bool master) {
+  Hold hold;
+  at(id).terminal = terminal;
+  at(id).master = master;
+}
+// Set once, while the caller holds the end: no lock is needed.
+uint32_t terminal_of(uint32_t id, bool* master) {
+  const End& e = at(id);
+  *master = e.master;
+  return e.terminal;
+}
+uint32_t peer_of_end(uint32_t id) {
+  Hold hold;
+  return at(id).peer;
+}
+void send_end_of_file(uint32_t id) {
+  Hold hold;
+  End* const to = peer_of(at(id));
+  if (!to) return;
+  auto* const m = static_cast<Message*>(shm::alloc_raw(sizeof(Message)));
+  if (!m) return;
+  m->next = nullptr;
+  m->size = m->taken = m->room = m->parcel_count = 0;
+  m->end_of_file = true;
+  m->from = {};
+  (to->last ? to->last->next : to->first) = m;
+  to->last = m;
+  ++to->arrivals;
+  changed(*to);
+}
 void task_gone(int task) {
   if (task < 0) return;
   Hold hold;
@@ -608,6 +658,7 @@ void task_gone(int task) {
     if (!e.share[task]) return;
     e.shares -= e.share[task];
     e.share[task] = 0;
+    unheld(e);
     close_if_unused(e, hold);
   });
 }
@@ -804,7 +855,8 @@ int send(uint32_t id, const void* data, size_t size, const std::vector<uint32_t>
         *sent += n;
         if (*sent == size) return 0;
       }
-      if (e->options.nonblocking || (flags & kDontWait)) return *sent ? 0 : datagram ? kEnobufs : kEagain;
+      // Follows iDroid's kernel/bsd_net.cpp: the sender of a local datagram never waits.
+      if (e->options.nonblocking || (flags & kDontWait) || (datagram && e->domain == kLocal)) return *sent ? 0 : datagram ? kEnobufs : kEagain;
       e->blocked_on = to->id;
       seen = e->word.load();
     }
@@ -826,6 +878,18 @@ int receive(uint32_t id, size_t size, uint32_t flags, Received* out) {
       bool over = false;  // the message at the front must not be joined with what was read
       for (Message *m = e->first, *next; m && !over; m = next) {
         next = m->next;
+        if (m->end_of_file) {
+          if (!out->data.empty()) {
+            over = true;
+            break;
+          }
+          if (!peek) {
+            e->first = next;
+            if (!next) e->last = nullptr;
+            shm::free(m);
+          }
+          return 0;
+        }
         if (!datagram && !out->data.empty() && m->parcel_count) {
           over = true;
           break;

@@ -1180,6 +1180,8 @@ void add_audio() {
   // 20 ms before their time.
   constexpr uint32_t kOutputSafety = 1920, kInputSafety = 2400;
   for (const audio::Device device : {audio::kSpeaker, audio::kMicrophone, audio::kActuator}) {
+    // A Mac has no haptic motor. It would take it for a second speaker, and macOS plays to it first.
+    if (device == audio::kActuator && identity::mac()) continue;
     const bool out = device != audio::kMicrophone;
     const uint32_t channels = audio::channels_of(device), frame = audio::frame_size(device);
     const Value rate = make_num(uint64_t{audio::kRate} << 32);  // fixed point, 32 bits each
@@ -1889,6 +1891,19 @@ const Value& node_properties(int node, Value& snapshot, const uint32_t* generati
     counter("Bytes (Write)", io.written_bytes.load());
     snapshot = props;
     snapshot.dict.emplace_back("Statistics", std::move(stats));
+    return snapshot;
+  }
+  // With SIP off the boot policy says so too, as after "csrutil disable", or csrutil still calls it
+  // enabled: CTRR (lp-sip2) and the filtering of boot-args (lp-sip3) off, security permissive (lp-smb).
+  if (identity::sip_off() && g_nodes[node].name == "asmb") {
+    Value off;
+    off.t = Value::kData;
+    off.s.assign("\1\0\0\0", 4);
+    snapshot = props;
+    set_prop(snapshot, "lp-sip2", off);
+    set_prop(snapshot, "lp-sip3", off);
+    set_prop(snapshot, "lp-smb0", off);
+    set_prop(snapshot, "lp-smb1", off);
     return snapshot;
   }
   if (node != g_battery && !g_nodes[node].hotplug()) return props;

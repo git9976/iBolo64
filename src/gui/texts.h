@@ -105,6 +105,80 @@ inline constexpr Text kShowInExplorer{L"在资源管理器中显示", L"在檔�
 inline constexpr Text kCancel{L"取消", L"取消", L"Cancel", L"キャンセル", L"취소"};
 inline constexpr Text kSave{L"保存", L"儲存", L"Save", L"保存", L"저장"};
 
+// ---- macOS ---------------------------------------------------------------------------------------
+
+inline constexpr Text kTabIos{L"iOS", L"iOS", L"iOS", L"iOS", L"iOS"};
+inline constexpr Text kTabMac{L"macOS", L"macOS", L"macOS", L"macOS", L"macOS"};
+inline constexpr Text kFilesAndLogin{L"文件和登录", L"檔案與登入", L"Files and login", L"ファイルとログイン", L"파일 및 로그인"};
+inline constexpr Text kScreenAndMouse{L"屏幕和鼠标", L"螢幕與滑鼠", L"Screen and mouse", L"画面とマウス", L"화면 및 마우스"};
+inline constexpr Text kResolution{L"分辨率", L"解析度", L"Resolution", L"解像度", L"해상도"};
+inline constexpr Text kMouse{L"鼠标", L"滑鼠", L"Mouse", L"マウス", L"마우스"};
+inline constexpr Text kScaling{L"缩放", L"縮放", L"Scaling", L"表示倍率", L"배율"};
+inline constexpr Text kAutomaticScale{L"自动", L"自動", L"Automatic", L"自動", L"자동"};
+inline constexpr Text kAtOnce{L"立即生效。", L"立即生效。", L"It applies at once.", L"すぐに有効になります。", L"바로 적용됩니다."};
+inline constexpr Text kScalingSet{L"缩放已设为 {0}。{1}", L"縮放已設為 {0}。{1}", L"Scaling is now {0}. {1}", L"表示倍率を {0} にしました。{1}", L"배율을 {0}(으)로 설정했습니다. {1}"};
+inline constexpr Text kKeyboard{L"键盘", L"鍵盤", L"Keyboard", L"キーボード", L"키보드"};
+inline constexpr Text kAsInWindows{L"与 Windows 相同", L"與 Windows 相同", L"Same as Windows", L"Windows と同じ", L"Windows와 동일"};
+inline constexpr Text kKeyboardSet{L"键盘已设为 {0}。{1}", L"鍵盤已設為 {0}。{1}", L"The keyboard is now {0}. {1}", L"キーボードを {0} にしました。{1}", L"키보드를 {0}(으)로 설정했습니다. {1}"};
+inline constexpr Text kAsMouse{L"传统鼠标", L"傳統滑鼠", L"Classic mouse", L"通常のマウス", L"일반 마우스"};
+inline constexpr Text kAsTouch{L"触摸屏", L"觸控螢幕", L"Touch screen", L"タッチ画面", L"터치 화면"};
+inline constexpr Text kAsOnMac{L"{0}（默认）", L"{0}（預設）", L"{0} (default)", L"{0}（既定）", L"{0}(기본값)"};
+inline constexpr Text kSipOn{L"已启用", L"已啟用", L"Enabled", L"有効", L"켜짐"};
+inline constexpr Text kSipOff{L"⚠ 已停用", L"⚠ 已停用", L"⚠ Disabled", L"⚠ 無効", L"⚠ 꺼짐"};
+inline constexpr Text kSipQuestion{L"要完全停用 SIP 吗？", L"要完全停用 SIP 嗎？", L"Disable SIP completely?", L"SIP を完全に無効にしますか？", L"SIP를 완전히 끄시겠습니까?"};
+inline constexpr Text kSipDisable{L"停用 SIP", L"停用 SIP", L"Disable SIP", L"SIP を無効にする", L"SIP 끄기"};
+inline constexpr Text kSipWarning{
+    L"系统完整性保护 (SIP) 防止 macOS 自身的文件被更改。停用后，这台 Mac 上的任何程序（包括恶意程序）都能更改或删除系统，系统卷也可写入。\n\n• 某些更改可能使 macOS 无法启动，只能重新安装。\n• 重新启用 SIP 不会撤销已做的更改。\n• 仅在清楚自己为何需要时使用。",
+    L"系統完整性保護 (SIP) 防止 macOS 自身的檔案被更改。停用後，這台 Mac 上的任何程式（包括惡意程式）都能更改或刪除系統，系統卷宗也可寫入。\n\n• 某些更改可能使 macOS 無法啟動，只能重新安裝。\n• 重新啟用 SIP 不會復原已做的更改。\n• 僅在清楚自己為何需要時使用。",
+    L"System Integrity Protection keeps macOS's own files from being changed. With it off, every program of this Mac, harmful ones too, can change or delete the system, and the system volume can be written.\n\n• A change can keep macOS from starting. Then only installing it again helps.\n• Turning SIP on again does not undo changes already made.\n• Turn it off only if you know why you need that.",
+    L"システム整合性保護 (SIP) は macOS 自体のファイルを変更から守ります。無効にすると、この Mac のすべてのプログラム（悪意のあるものも含む）がシステムを変更・削除でき、システムボリュームも書き込み可能になります。\n\n• 変更によって macOS が起動しなくなることがあります。その場合は再インストールが必要です。\n• SIP を再び有効にしても、行われた変更は元に戻りません。\n• 必要な理由が分かっている場合にのみ無効にしてください。",
+    L"시스템 무결성 보호(SIP)는 macOS 자체 파일이 변경되지 않도록 지킵니다. 끄면 이 Mac의 모든 프로그램(악성 프로그램 포함)이 시스템을 변경하거나 삭제할 수 있고, 시스템 볼륨에도 쓸 수 있습니다.\n\n• 변경에 따라 macOS가 시작되지 않을 수 있으며, 이 경우 다시 설치해야 합니다.\n• SIP를 다시 켜도 이미 이루어진 변경은 되돌려지지 않습니다.\n• 필요한 이유를 알 때만 끄십시오."};
+inline constexpr Text kSipSet{L"SIP：{0}。{1}", L"SIP：{0}。{1}", L"SIP: {0}. {1}", L"SIP：{0}。{1}", L"SIP: {0}. {1}"};
+inline constexpr Text kMacMemoryTitle{L"macOS 需要较大内存", L"macOS 需要較大記憶體", L"macOS needs a lot of memory", L"macOS には多くのメモリが必要です", L"macOS는 메모리가 많이 필요합니다"};
+inline constexpr Text kMacMemory{
+    L"要流畅使用 macOS，电脑需要至少 24 GB 内存。本机内存：{0} GB。",
+    L"要順暢使用 macOS，電腦需要至少 24 GB 記憶體。本機記憶體：{0} GB。",
+    L"For comfortable use, macOS needs a PC with 24 GB of RAM or more. This PC has {0} GB.",
+    L"macOS を快適に使うには、24 GB 以上のメモリを搭載した PC が必要です。この PC は {0} GB です。",
+    L"macOS를 편하게 사용하려면 RAM이 24GB 이상인 PC가 필요합니다. 이 PC는 {0}GB입니다."};
+inline constexpr Text kGlass{L"启用 Liquid Glass", L"啟用 Liquid Glass", L"Enable Liquid Glass", L"Liquid Glass を有効にする", L"Liquid Glass 켜기"};
+inline constexpr Text kGlassOn{L"开", L"開", L"On", L"オン", L"켜짐"};
+inline constexpr Text kGlassOff{L"关（建议）", L"關（建議）", L"Off (recommended)", L"オフ（推奨）", L"꺼짐(권장)"};
+inline constexpr Text kGlassQuestion{L"要启用 Liquid Glass 吗？", L"要啟用 Liquid Glass 嗎？", L"Enable Liquid Glass?", L"Liquid Glass を有効にしますか？", L"Liquid Glass를 켜시겠습니까?"};
+inline constexpr Text kGlassEnable{L"启用", L"啟用", L"Enable", L"有効にする", L"켜기"};
+inline constexpr Text kGlassWarning{
+    L"Liquid Glass 可能降低图形性能：菜单栏、程序坞和窗口后面的模糊效果会给显卡增加负担。建议保持关闭。",
+    L"Liquid Glass 可能降低圖形效能：選單列、Dock 和視窗後方的模糊效果會增加顯示卡負擔。建議保持關閉。",
+    L"Liquid Glass may reduce graphics performance: the blurs behind the menu bar, the Dock and windows are extra work for the graphics card. It is best left off.",
+    L"Liquid Glass はグラフィックス性能を下げることがあります。メニューバー、Dock、ウインドウの背後のぼかしがグラフィックカードの負担になります。オフのままにすることをおすすめします。",
+    L"Liquid Glass는 그래픽 성능을 떨어뜨릴 수 있습니다. 메뉴 막대, Dock, 윈도우 뒤의 흐림 효과가 그래픽 카드에 부담을 줍니다. 꺼 두는 것이 좋습니다."};
+inline constexpr Text kGlassSet{L"Liquid Glass：{0}。{1}", L"Liquid Glass：{0}。{1}", L"Liquid Glass: {0}. {1}", L"Liquid Glass：{0}。{1}", L"Liquid Glass: {0}. {1}"};
+inline constexpr Text kFullScreen{L"全屏", L"全螢幕", L"Full screen", L"全画面", L"전체 화면"};
+inline constexpr Text kOn{L"开", L"開", L"On", L"オン", L"켜짐"};
+inline constexpr Text kOff{L"关", L"關", L"Off", L"オフ", L"꺼짐"};
+inline constexpr Text kFullScreenSet{L"全屏：{0}。F11 可随时切换。{1}", L"全螢幕：{0}。F11 可隨時切換。{1}", L"Full screen: {0}. F11 switches it at any time. {1}", L"全画面：{0}。F11 でいつでも切り替えられます。{1}", L"전체 화면: {0}. F11 키로 언제든 전환합니다. {1}"};
+inline constexpr Text kResolutionSet{L"分辨率已设为 {0}。{1}", L"解析度已設為 {0}。{1}", L"The resolution is now {0}. {1}", L"解像度を {0} にしました。{1}", L"해상도를 {0}(으)로 설정했습니다. {1}"};
+inline constexpr Text kMouseSet{L"鼠标模式：{0}。{1}", L"滑鼠模式：{0}。{1}", L"The PC mouse now works as: {0}. {1}", L"マウスの動作：{0}。{1}", L"마우스 모드: {0}. {1}"};
+inline constexpr Text kMacDrop{L"将文件拖放到此处，复制到“下载”", L"將檔案拖放到此處，拷貝到「下載項目」", L"Drop files here: they go to Downloads", L"ファイルをドロップすると「ダウンロード」に入ります", L"파일을 끌어다 놓으면 다운로드로 복사됩니다"};
+inline constexpr Text kMacLogin{L"用户 darwin，密码 darwin", L"使用者 darwin，密碼 darwin", L"Login: user darwin, password darwin", L"ログイン：ユーザー darwin、パスワード darwin", L"로그인: 사용자 darwin, 암호 darwin"};
+inline constexpr Text kDownloads{L"“下载”文件夹", L"「下載項目」資料夾", L"Downloads folder", L"ダウンロードフォルダー", L"다운로드 폴더"};
+inline constexpr Text kMacKeys{L"Ctrl = ⌘ Command，Alt = ⌥ Option，右 Ctrl = ⌃ Control", L"Ctrl = ⌘ Command，Alt = ⌥ Option，右 Ctrl = ⌃ Control", L"Ctrl = ⌘ Command, Alt = ⌥ Option, right Ctrl = ⌃ Control", L"Ctrl = ⌘ Command、Alt = ⌥ Option、右 Ctrl = ⌃ Control", L"Ctrl = ⌘ Command, Alt = ⌥ Option, 오른쪽 Ctrl = ⌃ Control"};
+inline constexpr Text kNoMacYet{L"尚无 macOS，请先导入 UniversalMac IPSW", L"尚無 macOS，請先匯入 UniversalMac IPSW", L"No macOS yet. Import a UniversalMac IPSW.", L"macOS がありません。UniversalMac IPSW をインポートしてください", L"macOS가 없습니다. UniversalMac IPSW를 가져오십시오"};
+inline constexpr Text kDownloadOpenedMac{L"已在浏览器中打开 Apple 的下载链接（约 25.6 GB）。下载完成后，请将文件拖放到此窗口。", L"已在瀏覽器中開啟 Apple 的下載連結（約 25.6 GB）。下載完成後，請將檔案拖放到此視窗。", L"Apple's download link was opened in the browser (about 25.6 GB). When it is done, drop the file on this window.", L"Apple のダウンロードリンクを開きました（約 25.6 GB）。完了後、このウィンドウにドロップしてください。", L"브라우저에서 Apple 다운로드 링크를 열었습니다(약 25.6GB). 완료되면 파일을 이 창에 끌어다 놓으십시오."};
+// Shown before the first start of a Mac.
+inline constexpr Text kMacFirstStart{L"首次启动 macOS", L"首次啟動 macOS", L"First start of macOS", L"macOS の初回起動", L"macOS 첫 시작"};
+inline constexpr Text kMacFirstStartMore{
+    L"刚开始的几分钟可能较慢，之后系统会更稳定。输入密码后，请在几分钟内不要重新启动或关闭 macOS，让它完成索引和准备工作。\n\nmacOS 会通知“osascript”可以在后台运行。这是 iBolo64 的脚本，用于共享剪贴板并让屏幕适应窗口，请保持启用。",
+    L"剛開始的幾分鐘可能較慢，之後系統會更穩定。輸入密碼後，請在幾分鐘內不要重新啟動或關閉 macOS，讓它完成索引和準備工作。\n\nmacOS 會通知「osascript」可以在背景執行。這是 iBolo64 的指令碼，用於共享剪貼板並讓螢幕配合視窗大小，請保持啟用。",
+    L"The first minutes may be slow; the system then becomes more stable. After you enter the password, do not restart or shut down macOS for a few minutes, while it indexes and settles.\n\nmacOS will say that \"osascript\" can run in the background. This is iBolo64's script, which shares the clipboard and fits the screen to the window: leave it on.",
+    L"最初の数分は動作が遅いことがありますが、その後は安定します。パスワードを入力した後、インデックス作成などが終わるまで数分間は macOS を再起動したり終了したりしないでください。\n\nmacOS に「osascript」がバックグラウンドで実行できると表示されます。これはクリップボードを共有し、画面をウインドウに合わせる iBolo64 のスクリプトです。オンのままにしてください。",
+    L"처음 몇 분은 느릴 수 있으며 이후에는 더 안정적으로 동작합니다. 암호를 입력한 뒤 몇 분 동안은 인덱싱 등이 끝나도록 macOS를 다시 시작하거나 종료하지 마십시오.\n\nmacOS에서 \"osascript\"가 백그라운드에서 실행될 수 있다고 알립니다. 클립보드를 공유하고 화면을 창에 맞추는 iBolo64의 스크립트이므로 켜 두십시오."};
+inline constexpr Text kMacStarted{L"macOS 正在启动，登录窗口需要几分钟。", L"macOS 正在啟動，登入視窗需要幾分鐘。", L"macOS is starting. The login window takes a few minutes.", L"macOS を起動しています。ログイン画面まで数分かかります。", L"macOS를 시작하는 중입니다. 로그인 화면까지 몇 분 걸립니다."};
+inline constexpr Text kMacImported{L"已导入 {0}。用户和密码均为 darwin。", L"已匯入 {0}。使用者與密碼皆為 darwin。", L"{0} has been imported. User and password: darwin.", L"{0} をインポートしました。ユーザーとパスワードは darwin です。", L"{0}을(를) 가져왔습니다. 사용자와 암호는 darwin입니다."};
+inline constexpr Text kCopiedToDownloads{L"已将 {0} 项复制到“下载”。", L"已將 {0} 個項目拷貝到「下載項目」。", L"{0} item(s) copied to Downloads.", L"{0} 項目を「ダウンロード」にコピーしました。", L"{0}개 항목을 다운로드에 복사했습니다."};
+inline constexpr Text kMacFirmware{L"macOS 固件", L"macOS 韌體", L"macOS firmware", L"macOS ファームウェア", L"macOS 펌웨어"};
+inline constexpr Text kChooseMacFirmware{L"选择 UniversalMac 27.2.1 固件（IPSW）", L"選擇 UniversalMac 27.2.1 韌體（IPSW）", L"Choose the macOS 27.2.1 firmware (UniversalMac IPSW)", L"UniversalMac 27.2.1 ファームウェア（IPSW）を選択", L"UniversalMac 27.2.1 펌웨어(IPSW) 선택"};
+
 // ---- how a system is ------------------------------------------------------------------------------
 
 inline constexpr Text kReading{L"正在读取…", L"正在讀取…", L"Reading…", L"読み込み中…", L"읽는 중…"};

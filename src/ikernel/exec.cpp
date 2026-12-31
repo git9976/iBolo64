@@ -3,6 +3,7 @@
 // Layouts and rules follow iDroid's kernel/proc.cpp (GPL-3.0-or-later).
 
 #include "ikernel/exec.h"
+#include "ikernel/disk_images.h"
 
 #include <windows.h>
 
@@ -32,6 +33,7 @@
 #include "kernel/macho.h"
 #include "vm/guest_space.h"
 #include "xnu/gpu.h"
+#include "xnu/identity.h"
 #include "xnu/iokit_host.h"
 #include "xnu/proc.h"
 #include "xnu/shm.h"
@@ -234,6 +236,9 @@ int find_program(const std::string& name, const std::string& base, Request* requ
   std::string at = name;
   for (bool script = false;; script = true) {
     if (const int error = path::resolve(at, true, &request->program, &base)) return error;
+    // A Mac's boot checks its disks first. There are none: the check answers that all is well.
+    if (idroid::identity::mac() && request->program.guest.ends_with("/fsck_apfs"))
+      if (const int error = path::resolve("/usr/bin/true", true, &request->program)) return error;
     FileInfo info;
     if (const int error = file_info(request->program, &info)) return error;
     if ((info.mode & kModeType) != kModeRegular || !(info.mode & 0111)) return kEacces;
@@ -506,6 +511,8 @@ void apply(const std::vector<PortAction>& actions, int32_t pid, proc::SpawnChang
 // container's length is at 12 in the data, its path at 80. Without that, a home directory in a
 // container says as much.
 int read_policies(const Description& description, const Strings& environment, proc::SpawnChanges* changes) {
+  // macOS has its sandbox profiles in user space: secinitd gives an app its container after it has started.
+  if (idroid::identity::mac()) return 0;
   struct Policy {
     char name[128];
     uint64_t data, size;
@@ -644,6 +651,16 @@ void adopt_owner(const FileInfo& file) {
 
 }  // namespace
 
+void run_instead(const std::string& program, const std::vector<std::string>& arguments) {
+  Request request;
+  request.arguments = arguments;
+  request.environment = {"PATH=/usr/bin:/bin:/usr/sbin:/sbin"};
+  if (find_program(program, request.directory, &request)) return;
+  request.files = files::descriptors();
+  const Started next = prepare(request, proc::self_pid(), idroid::self_thread()->signal_mask, idroid::signals_ignored(), true);
+  if (next.start) replace(next);
+}
+
 Start* first_program(int32_t pid, const Strings& arguments) {
   Start* const start = make_start(pid);
   start->first = true;
@@ -705,10 +722,21 @@ void enter(Process& process, Start* start) {
   }
   for (const char* const setting : idroid::gpu::environment())
     if (std::ranges::find(request.environment, setting) == request.environment.end()) request.environment.push_back(setting);
+  // Hides malloc's warning about deferred reclamation, which ikernel does not have
+  // (MallocDebugReport=stderr shows it again).
+  if (idroid::identity::mac() &&
+      std::ranges::none_of(request.environment, [](const std::string& s) { return s.starts_with("MallocDebugReport="); }))
+    request.environment.push_back("MallocDebugReport=none");
   // Core Animation's own beat.
   request.environment.push_back("CA_HEARTBEAT_RATE=" + std::to_string(process.refresh));
   FileInfo file;
   if (!file_info(program, &file)) adopt_owner(file);
+  disk_images::program_is(program.guest);
+  if (disk_images::announces(program.guest, request.arguments)) {  // as a setuid-root program
+    proc::cred().euid = proc::cred().svuid = 0;
+    proc::cred().changed = true;
+    std::erase_if(request.environment, [](const std::string& s) { return s.starts_with("DYLD_"); });
+  }
   Strings apple;
   uint64_t entry = image.entry;
   snprintf(idroid::g_exe_path, sizeof idroid::g_exe_path, "%s", program.guest.c_str());
@@ -738,6 +766,7 @@ void enter(Process& process, Start* start) {
   if (start->replaces) proc::image_started();
   set_state(start, kRunning);
   leave(start);
+  disk_images::run_tool(program.guest, request.arguments);  // does not return for hdiutil attach
   threads::run(cpu);
   idroid::threads::worker_exit();
   idroid::thread_retire();

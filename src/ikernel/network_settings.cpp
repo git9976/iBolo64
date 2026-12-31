@@ -9,11 +9,13 @@
 #include "base/log.h"
 #include "ikernel/internet.h"
 #include "ikernel/path.h"
+#include "xnu/identity.h"
 
 namespace idw::ikernel::network_settings {
 namespace {
 
 constexpr char kFolder[] = "/private/var/preferences/SystemConfiguration";
+constexpr char kMacFolder[] = "/Library/Preferences/SystemConfiguration";  // as iDroid's tools/fwprep/macnet.go
 constexpr wchar_t kFile[] = L"\\preferences.plist";
 constexpr char kService[] = "7C1B6B0E-5B0A-4E0C-9D39-4B1D5D6E0A01", kSet[] = "7C1B6B0E-5B0A-4E0C-9D39-4B1D5D6E0A02";
 
@@ -43,7 +45,7 @@ std::string settings() {
   return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
          "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
          "<plist version=\"1.0\">" +
-         dictionary(key("CurrentSet", word("/Sets/" + set)) + key("Model", word("D27AP")) +
+         dictionary(key("CurrentSet", word("/Sets/" + set)) + key("Model", word(idroid::identity::mac() ? idroid::identity::get().machine : idroid::identity::get().board)) +
                     key("NetworkServices", dictionary(key(service, dictionary(ethernet)))) +
                     key("Sets", dictionary(key(set, dictionary(key("Network", dictionary(network)) + key("UserDefinedName", word("Automatic"))))))) +
          "</plist>\n";
@@ -53,7 +55,7 @@ std::string settings() {
 
 void prepare() {
   path::Resolved r;
-  if (path::resolve(kFolder, true, &r)) return;
+  if (path::resolve(idroid::identity::mac() ? kMacFolder : kFolder, true, &r)) return;
   // A system that has not been started yet has no such folder.
   CreateDirectoryW(r.host.c_str(), nullptr);
   // Written over, not replaced: its owner and mode stay.

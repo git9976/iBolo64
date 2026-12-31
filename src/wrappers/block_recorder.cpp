@@ -48,7 +48,7 @@ void begin() {
   view[0] = g_guest_code;
   g_blocks = view + 1;
   Dynarmic::A64::CodeSharing::own_block = add;
-  GuestCpu::invalidate_all(guest_space::kLo, guest_space::kHi - guest_space::kLo);
+  GuestCpu::invalidate_all(guest_space::kLo, guest_space::g_hi - guest_space::kLo);
 }
 
 }  // namespace idw::block_recorder

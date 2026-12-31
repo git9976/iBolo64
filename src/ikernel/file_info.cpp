@@ -10,6 +10,7 @@
 #include <cstring>
 
 #include "ikernel/volumes.h"
+#include "xnu/identity.h"
 
 namespace idw::ikernel {
 namespace {
@@ -25,6 +26,7 @@ struct StatLx {
 constexpr int kStatLxClass = 70;
 constexpr ULONG kHasUid = 1, kHasGid = 2, kHasMode = 4, kHasDevice = 8;
 constexpr uint32_t kCompressed = 0x20;  // UF_COMPRESSED: no file here is
+constexpr uint32_t kRestricted = 0x80000;  // SF_RESTRICTED
 struct Device {
   uint32_t flags, unused;
 };
@@ -87,6 +89,7 @@ void convert(const StatLx& s, const std::string& guest, FileInfo* out) {
   if (s.flags & kHasUid) out->uid = s.uid;
   if (s.flags & kHasGid) out->gid = s.gid;
   if (s.flags & kHasDevice) out->flags = s.major;
+  if (restricted(guest)) out->flags = kRestricted;  // launchd takes system services from such files alone
   out->accessed = file_time(s.last_access.QuadPart);
   out->modified = file_time(s.last_write.QuadPart);
   out->changed = file_time(s.change.QuadPart);
@@ -124,6 +127,14 @@ FileTime file_time(int64_t host) {
   return {seconds, rest * 100};
 }
 int64_t host_time(const FileTime& t) { return t.seconds * 10000000 + t.nanoseconds / 100 + kEpoch; }
+
+// The files SIP protects: the system volume, but not /usr/local or the volumes mounted below
+// /System. Follows iDroid's kernel/darwin.cpp.
+bool restricted(const std::string& guest) {
+  if (!idroid::identity::mac()) return false;
+  if (under(guest, "/System")) return !under(guest, "/System/Volumes/Data") && !under(guest, "/System/Volumes/Hardware");
+  return (under(guest, "/usr") && !under(guest, "/usr/local")) || under(guest, "/bin") || under(guest, "/sbin");
+}
 
 int file_info(void* handle, const std::string& guest, FileInfo* out) {
   StatLx s;

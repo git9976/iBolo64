@@ -18,7 +18,8 @@ namespace idw::systems {
 struct System {
   std::wstring name;
   std::filesystem::path directory;
-  std::string version, build;  // of iOS
+  std::string version, build;  // of iOS or macOS
+  bool mac = false;            // macOS, not iOS
   bool complete = false;       // false: its import was cut off, or still goes on
   std::filesystem::path root() const { return directory / L"root"; }
 };
@@ -41,6 +42,12 @@ bool clean(const std::filesystem::path& root, uint64_t* freed);
 
 // Whether a session of it is there.
 bool runs(const System& system);
+
+// Whether the system of this root is a Mac's.
+bool is_mac(const std::filesystem::path& root);
+// Prepares a Mac before each start: its programs and the chosen screen size, following iDroid's
+// app. `*wrong` says what did not work.
+bool prepare_mac(const Places& places, std::string* wrong);
 
 // Where the keys that open the firmware stay after an import, so that another one needs no network.
 std::filesystem::path keys(const std::filesystem::path& home);

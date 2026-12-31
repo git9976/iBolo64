@@ -16,16 +16,26 @@ inline constexpr uint64_t kPage = 0x4000;
 inline constexpr unsigned kAddressBits = 56;
 constexpr uint64_t untagged(uint64_t address) { return address & ((uint64_t{1} << kAddressBits) - 1); }
 inline constexpr uint64_t kLo = 0x100000000ull;   // end of __PAGEZERO
-inline constexpr uint64_t kHi = 0x1800000000ull;  // 96 GiB, as upstream ikernel for iOS
+inline constexpr uint64_t kHiPhone = 0x1800000000ull;  // 96 GiB, as upstream ikernel for iOS
+// 192 GiB for a Mac, as iDroid's kernel/vm.h: its JavaScript takes 64 GiB in one piece.
+inline constexpr uint64_t kHiMac = 0x3000000000ull;
+inline uint64_t g_hi = kHiPhone;  // where the range ends: set by reserve()
+// Where other processes map memory into this one, between the default range and malloc's.
+// Follows iDroid's kernel/memobj.cpp.
+inline constexpr uint64_t kGivenLo = 0x400000000ull, kGivenHi = 0x500000000ull;
 
 enum Prot : uint32_t { kNone = 0, kRead = 1, kWrite = 2, kExec = 4 };
 
 inline uint64_t round_up(uint64_t v) { return (v + kPage - 1) & ~(kPage - 1); }
 inline uint64_t round_down(uint64_t v) { return v & ~(kPage - 1); }
-inline bool contains(uint64_t a, uint64_t n) { return a >= kLo && a <= kHi && n <= kHi - a; }
+inline bool contains(uint64_t a, uint64_t n) { return a >= kLo && a <= g_hi && n <= g_hi - a; }
 
-// Reserves the range. False when something of the host already lies in it.
-bool reserve();
+// Reserves the range up to `hi`. False when something of the host already lies in it.
+bool reserve(uint64_t hi = kHiPhone);
+// What is asked when the given range is used where nothing is mapped, to map what another process
+// left for this one. True when the address is mapped now.
+using Missing = bool (*)(uint64_t address, uint64_t size);
+void on_missing(Missing missing);
 
 // Maps zero-filled pages. With fixed, replaces what is at `address`; otherwise
 // `address` is a hint. Returns 0 on failure.

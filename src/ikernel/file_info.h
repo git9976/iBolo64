@@ -34,6 +34,9 @@ struct FileInfo {
   int64_t size = 0, allocated = 0;
 };
 
+// Whether SIP protects this guest path of a Mac (its SF_RESTRICTED files).
+bool restricted(const std::string& guest);
+
 // 0 or a Darwin errno. `guest` is the file's guest path, `handle` a host handle to it.
 int file_info(void* handle, const std::string& guest, FileInfo* out);
 // The file itself when it is a link.

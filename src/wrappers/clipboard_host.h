@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Texts copied in Windows can be pasted in iOS and the other way round, in the session's host.
-// iOS gets what Windows has when its window comes to the front, not before.
+// Texts copied in Windows can be pasted in iOS, or macOS, and the other way round, in the session's
+// host. It gets what Windows has when its window comes to the front, not before.
 #pragma once
 #include <string>
 

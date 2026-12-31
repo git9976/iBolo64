@@ -19,9 +19,11 @@
 
 #include "base/log.h"
 #include "ikernel/commpage.h"
+#include "ikernel/mac_pasteboard.h"
 #include "ikernel/path.h"
 #include "ikernel/sysctl.h"
 #include "kernel/ipc.h"
+#include "xnu/identity.h"
 #include "xnu/proc.h"
 
 namespace idw::ikernel::pasteboard {
@@ -360,11 +362,13 @@ void end_daemon() {
 }  // namespace
 
 std::wstring folder() {
+  if (idroid::identity::mac()) return mac_pasteboard::folder();
   path::Resolved r;
   return path::resolve(kFolder, true, &r) ? std::wstring{} : r.host;
 }
 
 bool read(Content* out) {
+  if (idroid::identity::mac()) return mac_pasteboard::read(out);
   *out = {};
   Bytes list;
   if (!read_file(general_folder() + L"\\Manifest.plist", &list)) return GetLastError() == ERROR_FILE_NOT_FOUND || GetLastError() == ERROR_PATH_NOT_FOUND;
@@ -388,6 +392,7 @@ bool read(Content* out) {
 }
 
 std::string write(const std::string& text) {
+  if (idroid::identity::mac()) return mac_pasteboard::write(text);
   if (text.empty() || text.size() > kMostText || folder().empty()) return {};
   const std::wstring place = general_folder(), manifest = place + L"\\Manifest.plist";
   Bytes before;

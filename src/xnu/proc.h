@@ -82,6 +82,7 @@ struct SignalInfo {
 };
 int kill(int32_t which, int signal);           // as kill() has it: 0 or a Darwin errno
 void send_signal(int32_t pid, int signal, const SignalInfo& info);
+void signal_group(int32_t group, int signal);  // the kernel's own, to a process group
 std::atomic<uint32_t>& pending_signals();      // bit 0 is signal 1
 bool take_signal(int signal, SignalInfo* out);  // false: another thread was faster
 // The signals this process ignores by its own choice, and whether its children leave no zombies.

@@ -2,6 +2,7 @@
 
 // iOS's general pasteboard, where its daemon pasted keeps it: a folder with a list of what there is
 // (a keyed archive of a PBItemCollection) and a file for each kind of data. For the session's host.
+// A Mac's pasteboard is reached through mac_pasteboard.h, by the same functions.
 #pragma once
 #include <string>
 

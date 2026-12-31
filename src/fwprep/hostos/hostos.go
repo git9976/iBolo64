@@ -219,7 +219,8 @@ func (i fileInfo) Name() string      { return i.name }
 func (i fileInfo) Mode() fs.FileMode { return i.mode }
 func (i fileInfo) Size() int64       { return i.size }
 
-// wrap gives a file its guest name and kind. The mode is the usual one, not the stored one.
+// wrap gives a file its guest name, kind and mode: the stored one, or else the usual one. A Mac's
+// system is sealed by the modes its files have, which must keep what can be run.
 func wrap(info fs.FileInfo, host string) fs.FileInfo {
 	w := fileInfo{info, decodeName(info.Name()), 0o644, info.Size()}
 	if info.IsDir() {
@@ -230,6 +231,11 @@ func wrap(info fs.FileInfo, host string) fs.FileInfo {
 		}
 	} else if info.Mode()&fs.ModeType != 0 {
 		w.mode = info.Mode()
+	}
+	if w.mode&(fs.ModeType&^fs.ModeDir) == 0 {
+		if stored, ok := storedMode(host); ok {
+			w.mode = w.mode&fs.ModeDir | stored
+		}
 	}
 	return w
 }

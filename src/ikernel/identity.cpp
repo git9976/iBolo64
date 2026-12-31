@@ -3,6 +3,7 @@
 // The persona operations follow iDroid's kernel/bsd_misc.cpp (GPL-3.0-or-later).
 
 #include "ikernel/identity.h"
+#include "xnu/identity.h"
 
 #include <algorithm>
 #include <cstring>
@@ -196,7 +197,7 @@ bool call(int number, const uint64_t* a, Result* result) {
     case B_settid: case B_settid_with_pid: return done({});
     case B_gettid: return done({kEsrch});  // the thread has no identity of its own
     case B_getlogin: {
-      const char* const name = cred.ruid == 501 ? "mobile" : "root";
+      const char* const name = cred.ruid != 501 ? "root" : idroid::identity::mac() ? "darwin" : "mobile";
       const size_t n = strlen(name) + 1;
       return done({w1 < n ? kErange : space::copy_out(a[0], name, n) ? 0 : kEfault});
     }

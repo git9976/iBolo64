@@ -16,9 +16,11 @@
 
 #include "base/log.h"
 #include "ikernel/code_signature.h"
+#include "ikernel/file_info.h"
 #include "ikernel/path.h"
 #include "kernel/sandbox.h"
 #include "vm/guest_space.h"
+#include "xnu/identity.h"
 #include "xnu/proc.h"
 #include "xnu/shm.h"
 
@@ -128,6 +130,25 @@ bool hides_container(int32_t pid, const std::string& container) {
   return !pid || pid == proc::self_pid() || proc::path_of_pid(proc::self_pid()) == "/usr/libexec/lsd";
 }
 
+// Whether SIP keeps a sandbox_check's caller from doing this: to write one of its files. macOS takes
+// a file that nobody may write for one of Apple's (rootless_check_trusted), launchd the jobs of the
+// system among them. `arguments`: {result, pid, operation, filter, path or descriptor}.
+bool denied_by_sip(uint64_t arguments) {
+  uint64_t a[5] = {};
+  std::string operation, name;
+  path::Resolved file;
+  constexpr uint32_t kFilterPath = 1, kFilterDescriptor = 0xF0;
+  if (idroid::identity::sip_off() || !space::copy_in(a, arguments, sizeof a) || text(a[2], 63, &operation) ||
+      operation.compare(0, 10, "file-write"))
+    return false;
+  if ((a[3] & 0xFF) == kFilterDescriptor) {
+    if (!files::path_of(a[4], &name)) return false;
+  } else if ((a[3] & 0xFF) != kFilterPath || text(a[4], 1023, &name)) {
+    return false;
+  }
+  return !path::resolve(name, true, &file) && restricted(file.guest);
+}
+
 int sandbox_call(uint32_t number, uint64_t arguments) {
   uint64_t a[7] = {};
   constexpr uint32_t kCounts[] = {0, 0, 3, 0, 4, 7, 3, 1};
@@ -138,7 +159,7 @@ int sandbox_call(uint32_t number, uint64_t arguments) {
       proc::set_sandboxed(proc::self_pid());
       return 0;
     case 2: {  // {result, pid, operation, ...}: 0 is allowed; without an operation: is it sandboxed?
-      const uint64_t answer = !a[2] && proc::sandboxed(static_cast<int32_t>(a[1]));
+      const uint64_t answer = a[2] ? denied_by_sip(arguments) : proc::sandboxed(static_cast<int32_t>(a[1]));
       return give(a[0], answer) ? 0 : kEfault;
     }
     case 4: {  // {pid, pid version, buffer, size}: the container's path

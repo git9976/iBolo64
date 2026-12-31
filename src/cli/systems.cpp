@@ -9,6 +9,9 @@
 #include <fstream>
 #include <iterator>
 
+#include "base/mac_choice.h"
+#include "base/memory_choice.h"
+
 namespace idw::systems {
 namespace {
 
@@ -16,11 +19,16 @@ namespace fs = std::filesystem;
 
 constexpr wchar_t kFirst[] = L"ios";
 constexpr wchar_t kImporting[] = L"importing";  // holds the number of the process that imports
+// Marks a system as a Mac's from the start of its import, when its root does not say so yet.
+constexpr wchar_t kMacMark[] = L"macos";
+constexpr wchar_t kMacBundle[] = L"reims-graphics-mac.bundle";
 constexpr wchar_t kBundle[] = L"reims-graphics.bundle";
 
 constexpr wchar_t kUsual[] = L"instances";
 // The encrypted parts of the firmware, as in iDroid's tools/fwprep/install.go.
-constexpr const wchar_t* kArchives[] = {L"141-10327-223.dmg.aea", L"141-09773-235.dmg.aea"};
+// The system and the cryptex of iOS, then those of macOS.
+constexpr const wchar_t* kArchives[][2] = {{L"141-10327-223.dmg.aea", L"141-09773-235.dmg.aea"},
+                                           {L"141-12228-174.dmg.aea", L"141-12293-176.dmg.aea"}};
 
 fs::path chosen(const fs::path& home) { return home / L"current-system"; }
 fs::path elsewhere(const fs::path& home) { return home / L"instances-folder"; }  // holds the folder that the user named
@@ -101,11 +109,13 @@ bool make_disk(const fs::path& ikernel, const System& system, const fs::path& lo
   return !memcmp(magic, kMagic, sizeof magic);
 }
 
-// iOS draws with the graphics card through this driver, which is not part of the firmware.
+// iOS and macOS draw with the graphics card through this driver, which is not part of the
+// firmware. Each has its own.
 bool add_graphics(const Places& places, const System& system) {
   const fs::path within = fs::path(L"System") / L"Library" / L"Extensions" / kBundle;
-  std::vector<fs::path> sources{places.part(kBundle)};
-  for (const System& s : all(places.home)) sources.push_back(s.root() / within);
+  std::vector<fs::path> sources{places.part(system.mac ? kMacBundle : kBundle)};
+  for (const System& s : all(places.home))
+    if (s.mac == system.mac && s.name != system.name) sources.push_back(s.root() / within);
   std::error_code error;
   for (const fs::path& from : sources) {
     if (!fs::is_directory(from, error)) continue;
@@ -119,13 +129,39 @@ bool is_name(const std::wstring& name) {
   return !name.empty() && name.size() <= 60 && name.find_first_of(L"<>:\"/\\|?*") == std::wstring::npos && name.front() != L'.' &&
          name.front() != L' ' && name.back() != L'.' && name.back() != L' ' && std::all_of(name.begin(), name.end(), [](wchar_t c) { return c >= 0x20; });
 }
-// "iPhone14,7_27.2.1_24B156_Restore" is "iOS-27.2.1".
-std::wstring fitting_name(const fs::path& source) {
+// Puts iDroid's programs in macOS before each start, as its app does.
+bool add_mac_parts(const Places& places, const System& system) {
+  std::error_code error;
+  bool all_there = true;
+  const fs::path daemons = places.part(L"daemons-mac");
+  if (fs::is_directory(daemons, error)) {
+    fs::create_directories(any_length(system.root() / L"usr\\libexec"), error);
+    fs::copy(daemons, any_length(system.root() / L"usr\\libexec"), fs::copy_options::overwrite_existing | fs::copy_options::recursive, error);
+    all_there = !error;
+  } else {
+    all_there = false;
+  }
+  return all_there;
+}
+
+// A Mac's firmware: the folder with the files of one, or the IPSW for all of Apple's Macs.
+bool is_mac_firmware(const fs::path& source) {
+  constexpr uintmax_t kUniversal = 25595954706ull;  // of macOS 27.2.1 (26B131)
+  std::error_code error;
+  if (fs::is_directory(source, error)) return fs::exists(source / L"DeviceTree.j313ap.im4p", error);
+  if (!_wcsnicmp(source.filename().c_str(), L"UniversalMac", 12)) return true;
+  return fs::file_size(source, error) == kUniversal && !error;
+}
+
+// "iPhone14,7_27.2.1_24B156_Restore" is "iOS-27.2.1", "UniversalMac_27.2.1_26B131_Restore" is
+// "macOS-27.2.1".
+std::wstring fitting_name(const fs::path& source, bool mac) {
   std::wstring stem = source.has_extension() ? source.stem().wstring() : L"";
   const size_t from = stem.find(L'_'), to = from == std::wstring::npos ? from : stem.find(L'_', from + 1);
   const std::wstring version = to == std::wstring::npos ? L"" : stem.substr(from + 1, to - from - 1);
   const bool good = !version.empty() && version.find_first_not_of(L"0123456789.") == std::wstring::npos;
-  return good ? L"iOS-" + version : L"iOS";
+  const std::wstring system = mac ? L"macOS" : L"iOS";
+  return good ? system + L"-" + version : system;
 }
 
 fs::path kept_key(const fs::path& directory, const wchar_t* archive) { return directory / (std::wstring(archive) + L".pem"); }
@@ -139,9 +175,10 @@ bool is_key(const fs::path& file) {
 void bring_keys(const fs::path& home, const fs::path& beside, const fs::path& work) {
   std::error_code error;
   fs::create_directories(work, error);
-  for (const wchar_t* archive : kArchives)
-    for (const fs::path& directory : {keys(home), beside})
-      if (is_key(kept_key(directory, archive)) && fs::copy_file(kept_key(directory, archive), used_key(work, archive), fs::copy_options::skip_existing, error)) break;
+  for (const auto& firmware : kArchives)
+    for (const wchar_t* archive : firmware)
+      for (const fs::path& directory : {keys(home), beside})
+        if (is_key(kept_key(directory, archive)) && fs::copy_file(kept_key(directory, archive), used_key(work, archive), fs::copy_options::skip_existing, error)) break;
 }
 // Of an archive that was opened with it.
 void keep_key(const fs::path& home, const fs::path& work, const wchar_t* archive) {
@@ -293,7 +330,9 @@ std::vector<System> all(const fs::path& home) {
     std::error_code no;
     const bool cut = fs::exists(s.directory / kImporting, no);
     if (!cut && !fs::exists(s.root() / L".system-volume", no)) continue;
-    s.complete = !cut && fs::exists(s.directory / L"disks" / L"disk0s1", no);
+    s.mac = fs::exists(s.directory / kMacMark, no);
+    // A Mac's disks are those that the kernel makes up; its Data volume is the last to be made.
+    s.complete = !cut && (s.mac ? fs::exists(s.root() / L"private\\var\\.data-volume", no) : fs::exists(s.directory / L"disks" / L"disk0s1", no));
     const std::string plist = contents(s.root() / L"System\\Library\\CoreServices\\SystemVersion.plist");
     s.version = value_of(plist, "ProductVersion");
     s.build = value_of(plist, "ProductBuildVersion");
@@ -325,6 +364,24 @@ bool use(const fs::path& home, const std::wstring& name, std::string* wrong) {
   return false;
 }
 
+bool is_mac(const fs::path& root) {
+  std::error_code error;
+  return fs::exists(root.parent_path() / kMacMark, error);
+}
+
+bool prepare_mac(const Places& places, std::string* wrong) {
+  System system;
+  system.directory = places.root.parent_path();
+  wrong->clear();
+  if (!add_mac_parts(places, system)) *wrong = "iDroid's programs for macOS could not be put in place";
+  const fs::path tool = places.part(L"fwprep.exe"), log = system.directory / L"fwprep.log";
+  DeleteFileW(log.c_str());
+  for (const wchar_t* step : {L"job", L"registry"})
+    if (!run(tool, {step, L"-root", system.root().wstring()}, nullptr, log, [](const std::string&) {}))
+      *wrong += std::string(wrong->empty() ? "" : "; ") + "macOS could not be prepared, see " + to_utf8(log.wstring());
+  return wrong->empty();
+}
+
 bool runs(const System& system) {
   const Session session(system.root(), 0);
   return session.runs() || session.busy();
@@ -350,11 +407,15 @@ bool clean(const fs::path& root, uint64_t* freed) {
 
 fs::path keys(const fs::path& home) { return home / L"keys"; }
 bool has_keys(const fs::path& home) {
-  return std::all_of(std::begin(kArchives), std::end(kArchives), [&](const wchar_t* archive) { return is_key(kept_key(keys(home), archive)); });
+  // Those of one firmware are enough.
+  return std::any_of(std::begin(kArchives), std::end(kArchives), [&](const auto& firmware) {
+    return std::all_of(std::begin(firmware), std::end(firmware), [&](const wchar_t* archive) { return is_key(kept_key(keys(home), archive)); });
+  });
 }
 
 bool import(const Places& places, const fs::path& source, std::wstring* name, const Progress& progress, std::string* wrong) {
-  constexpr uintmax_t kNeeded = 22ull << 30;
+  const bool mac = is_mac_firmware(source);
+  const uintmax_t kNeeded = (mac ? 55ull : 22ull) << 30;
   const fs::path tool = places.part(L"fwprep.exe"), ikernel = places.bin / L"ikernel.exe", place = folder(places.home),
                  log = places.home / L"logs" / L"import.log";
   std::error_code error;
@@ -373,7 +434,7 @@ bool import(const Places& places, const fs::path& source, std::wstring* name, co
     return fs::exists(place / n, no) || std::any_of(present.begin(), present.end(), [&](const System& s) { return !_wcsicmp(s.name.c_str(), n.c_str()); });
   };
   if (name->empty()) {
-    const std::wstring fits = fitting_name(source);
+    const std::wstring fits = fitting_name(source, mac);
     *name = fits;
     for (int i = 2; taken(*name); ++i) *name = fits + L"-" + std::to_wstring(i);
   }
@@ -395,7 +456,9 @@ bool import(const Places& places, const fs::path& source, std::wstring* name, co
   System made;
   made.name = *name;
   made.directory = place / *name;
+  made.mac = mac;
   if (!fs::create_directory(made.directory, error)) return refuse("cannot make " + to_utf8(made.directory.wstring()));
+  if (mac) std::ofstream(made.directory / kMacMark, std::ios::binary) << "macOS";
   std::ofstream(made.directory / kImporting, std::ios::binary) << GetCurrentProcessId();
   const auto give_up = [&](const std::string& why) {
     clear_system(made.directory);
@@ -411,6 +474,7 @@ bool import(const Places& places, const fs::path& source, std::wstring* name, co
   bring_keys(places.home, folder ? members : source.parent_path(), members);
   std::vector<std::wstring> words{L"install", L"-firmware", members.wstring(), L"-root", made.root().wstring(),
                                   L"-ikernel", L"none", folder ? L"-keep" : L"-local-ipsw"};
+  if (mac) words.insert(words.end(), {L"-device", L"MacBookAir10,1"});
   std::string step, trouble;
   DeleteFileW(log.c_str());
   const bool unpacked = run(tool, words, input, log, [&](const std::string& line) {
@@ -418,8 +482,8 @@ bool import(const Places& places, const fs::path& source, std::wstring* name, co
     if (!line.compare(0, 5, "step ")) {
       step = line.substr(5);
       // Each step begins when the archive of the one before is unpacked.
-      if (step == "cryptex") keep_key(places.home, members, kArchives[0]);
-      if (step == "cache") keep_key(places.home, members, kArchives[1]);
+      if (step == "cryptex") keep_key(places.home, members, kArchives[mac][0]);
+      if (step == "cache") keep_key(places.home, members, kArchives[mac][1]);
       if (step != "done") progress(step, 0);
     } else if (sscanf(line.c_str(), "progress %lld %lld", &done, &total) == 2 && total > 0) {
       progress(step, std::clamp(static_cast<double>(done) / static_cast<double>(total), 0.0, 1.0));
@@ -432,6 +496,14 @@ bool import(const Places& places, const fs::path& source, std::wstring* name, co
   clear_away(any_length(work));
   progress("graphics", 0);
   const bool graphics = add_graphics(places, made);
+  if (mac) {
+    idw::memory_choice::write(made.root().wstring(), idw::mac_choice::kMemory);
+    const bool parts = add_mac_parts(places, made);
+    fs::remove(made.directory / kImporting, error);
+    if (!graphics) *wrong = "without the graphics driver: macOS draws slowly and incompletely";
+    else if (!parts) *wrong = "without iDroid's programs for macOS: network names and text input do not work";
+    return true;
+  }
   progress("disk", 0);
   if (!make_disk(ikernel, made, log)) return give_up("the disk cannot be made, see " + to_utf8(log.wstring()));
   fs::remove(made.directory / kImporting, error);

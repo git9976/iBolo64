@@ -31,6 +31,7 @@
 #include "ikernel/path.h"
 #include "ikernel/session.h"
 #include "wrappers/panel_window.h"
+#include "xnu/identity.h"
 
 namespace {
 
@@ -49,6 +50,7 @@ int wmain(int argc, wchar_t** argv) {
   if (argc == 6 && !wcscmp(argv[1], L"--guest")) ikernel::session::guest(argv + 2);
   ikernel::Process options;
   panel_window::Options screen;
+  SetEnvironmentVariableW(idroid::identity::kRootVariable, nullptr);  // not that of whoever started this one
   const wchar_t* root = L"";
   int first = 1;
   for (; first < argc && argv[first][0] == L'-'; ++first) {
@@ -72,6 +74,7 @@ int wmain(int argc, wchar_t** argv) {
     return 2;
   }
   if (*root) {
+    SetEnvironmentVariableW(idroid::identity::kRootVariable, std::filesystem::absolute(root).c_str());
     screen.name = std::filesystem::absolute(root).parent_path().filename().wstring();
     options.memory = uint64_t{memory_choice::read(root)} << 30;
     options.refresh = refresh_choice::read(root);

@@ -13,6 +13,7 @@
 #include <winternl.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -30,11 +31,18 @@ using std::min;
 #include <gdiplus.h>
 
 #include "base/graphics_choice.h"
+#include "base/mac_choice.h"
+#include "base/mac_display.h"
+#include "base/mac_glass.h"
+#include "base/mac_keyboard.h"
 #include "base/memory_choice.h"
+#include "base/full_screen_choice.h"
+#include "base/pointer_choice.h"
 #include "base/camera_choice.h"
 #include "base/microphone_choice.h"
 #include "base/refresh_choice.h"
 #include "base/serial_choice.h"
+#include "base/sip_choice.h"
 #include "base/sound_choice.h"
 #include "cli/session.h"
 #include "cli/settings.h"
@@ -55,9 +63,10 @@ constexpr DWORD kBetweenLooks = 2000;
 // At 96 dots per inch, as all measures here.
 // The systems are in a column at the left, what can be done with the chosen one is at its right.
 constexpr int kWidth = 690, kHeight = 680, kSide = 210, kRow = 46;
+constexpr int kMacRow = 46;  // the macOS tab has one more row of settings
 constexpr int kLeft = kSide + 20, kAcross = kWidth - kSide - 40, kHalf = (kAcross - 10) / 2, kThird = (kAcross - 20) / 3;
 
-enum Id : int { kStart = 100, kStop, kRestart, kInstall, kFolder, kShot, kStatus, kMessage, kSystems, kImport, kImportShown, kMemory, kLanguage, kSerial, kCamera, kMicrophone, kFolderOfAll, kRefresh, kSound, kInterface, kClean, kDownload, kAbout, kGraphics, kShowPlace = 200, kShowFolder, kOtherFolder, kUsualFolder, kShowKeys, kDeleteSystem, kGigabytes = 300, kLanguages = 400, kRates = 500, kInterfaces = 700 };
+enum Id : int { kStart = 100, kStop, kRestart, kInstall, kFolder, kShot, kStatus, kMessage, kSystems, kImport, kImportShown, kMemory, kLanguage, kSerial, kCamera, kMicrophone, kFolderOfAll, kRefresh, kSound, kInterface, kClean, kDownload, kAbout, kGraphics, kTabIos, kTabMac, kResolution, kPointer, kSip, kScale, kKeyboard, kGlass, kFullScreen, kShowPlace = 200, kShowFolder, kOtherFolder, kUsualFolder, kShowKeys, kDeleteSystem, kGigabytes = 300, kLanguages = 400, kRates = 500, kInterfaces = 700, kResolutions = 800, kPointers = 900, kScales = 950, kKeyboards = 1000 };
 enum SerialBox : int { kSerialBox = 2, kSerialNote = 10, kSerialText, kSerialRandom, kSerialDefault };  // in ibolo64w.rc
 enum AboutBox : int { kAboutBox = 3, kAboutIcon = 10, kAboutName, kAboutVersion, kAboutCheck, kAboutFound, kAboutStar, kAboutMark, kAboutLink };
 
@@ -74,6 +83,13 @@ struct Look {
   idw::settings::Spoken language;
   std::string serial;
   bool camera = false, microphone = false, sound = true;
+  bool mac = false, touch = false;  // of the tab; how the mouse reaches a Mac
+  unsigned scale = 0;  // mac_display: the size of things, 0 as in Windows
+  const idw::mac_keyboard::Layout* keyboard = nullptr;  // null: as in Windows
+  bool sip_off = false;            // a Mac's System Integrity Protection
+  bool glass = false;              // a Mac's Liquid Glass
+  bool full_screen = false;        // a Mac's window from its start
+  idw::mac_choice::Panel panel = idw::mac_choice::kOfTheMac;
   bool graphics = true;        // the graphics card draws, from the next start on
   double used = 0, total = 0;  // GB of the computer
   std::vector<std::wstring> waiting;
@@ -95,17 +111,33 @@ idw::Places here() {
   const std::lock_guard hold(g_places_lock);
   return g_places;
 }
-// The one that was used last, or another that is there.
+// The tabs: the systems of iOS, and those of macOS. Each remembers the one chosen in it.
+std::atomic<bool> g_mac = false;
+std::wstring g_last[2];  // under g_places_lock
+// The root of a tab that has no system: no system can have this name.
+constexpr wchar_t kNone[] = L".none";
+// The one that was used last in this tab, or another that is there.
 void find_system() {
   const fs::path home = here().home;
-  const std::wstring name = idw::systems::current(home);
+  const bool mac = g_mac;
+  std::wstring name;
+  {
+    const std::lock_guard hold(g_places_lock);
+    name = g_last[mac];
+  }
+  if (name.empty()) name = idw::systems::current(home);
   const auto all = idw::systems::all(home);
-  fs::path root = idw::systems::folder(home) / name / L"root";
-  auto found = std::find_if(all.begin(), all.end(), [&](const auto& s) { return !_wcsicmp(s.name.c_str(), name.c_str()); });
-  if (found == all.end()) found = std::find_if(all.begin(), all.end(), [](const auto& s) { return s.complete; });
-  if (found != all.end()) root = found->root();
+  auto found = std::find_if(all.begin(), all.end(), [&](const auto& s) { return s.mac == mac && !_wcsicmp(s.name.c_str(), name.c_str()); });
+  if (found == all.end()) found = std::find_if(all.begin(), all.end(), [&](const auto& s) { return s.mac == mac && s.complete; });
+  const fs::path root = found != all.end() ? found->root() : idw::systems::folder(home) / kNone / L"root";
   const std::lock_guard hold(g_places_lock);
   g_places.set_root(root);
+}
+// What is said of iOS, said of macOS in its tab.
+std::wstring named(std::wstring text) {
+  if (!g_mac) return text;
+  for (size_t at = text.find(L"iOS"); at != std::wstring::npos; at = text.find(L"iOS", at + 5)) text.replace(at, 3, L"macOS");
+  return text;
 }
 HWND g_window;
 HANDLE g_look_now;
@@ -162,11 +194,22 @@ Look look() {
   const idw::Places places = here();
   out.of = places.root.parent_path().filename().wstring();
   out.folder = idw::systems::folder(places.home);
+  out.mac = g_mac;
   if (!g_one_root)
     for (const auto& s : idw::systems::all(places.home)) {
+      if (s.mac != out.mac) continue;
       const std::wstring version = idw::to_wide(s.version + " (" + s.build + ")");
-      out.systems.push_back({s.name, s.version.empty() ? L"" : L"iOS " + version, s.directory, s.complete, s.complete && idw::systems::runs(s)});
+      out.systems.push_back({s.name, s.version.empty() ? L"" : (s.mac ? L"macOS " : L"iOS ") + version, s.directory, s.complete, s.complete && idw::systems::runs(s)});
     }
+  if (out.mac) {
+    out.touch = idw::pointer_choice::touch(places.root);
+    out.panel = idw::mac_choice::read(places.root);
+    out.sip_off = idw::sip_choice::off(places.root);
+    out.glass = idw::mac_glass::on(places.root);
+    out.full_screen = idw::full_screen_choice::on(places.root);
+    out.scale = idw::mac_display::read(places.root);
+    out.keyboard = idw::mac_keyboard::chosen(places.root);
+  }
   out.has_root = fs::is_directory(places.root, error);
   out.memory = idw::memory_choice::read(places.root);
   out.refresh = idw::refresh_choice::read(places.root);
@@ -196,7 +239,8 @@ Look look() {
   GlobalMemoryStatusEx(&memory);
   out.total = static_cast<double>(memory.ullTotalPhys) / (1ull << 30);
   out.used = static_cast<double>(memory.ullTotalPhys - memory.ullAvailPhys) / (1ull << 30);
-  for (const fs::path& app : places.waiting_apps()) out.waiting.push_back(app.wstring());
+  if (!out.mac)
+    for (const fs::path& app : places.waiting_apps()) out.waiting.push_back(app.wstring());
   return out;
 }
 void keep_looking() {
@@ -257,7 +301,7 @@ DWORD command(const std::vector<std::wstring>& words, std::string* said, const s
 
 std::wstring explain(const std::string& said) {
   for (const auto& k : t::kKnownFailures)
-    if (said.find(k.part) != std::string::npos) return fill(k.text, {here().log.wstring()});
+    if (said.find(k.part) != std::string::npos) return named(fill(k.text, {here().log.wstring()}));
   size_t end = said.find_last_not_of("\r\n ");
   if (end == std::string::npos) return say(t::kUnknownFailure);
   const size_t begin = said.find_last_of('\n', end);
@@ -273,18 +317,33 @@ Result start() {
   const bool first = !fs::exists(here().log, error);  // each start writes it
   std::string said;
   if (command({L"start"}, &said)) return {false, explain(said), {}};
-  return {true, say(first ? t::kStartedFirst : t::kStarted), {}};
+  return {true, say(g_mac ? t::kMacStarted : first ? t::kStartedFirst : t::kStarted), {}};
 }
 Result stop() {
   std::string said;
   if (command({L"stop"}, &said)) return {false, explain(said), {}};
-  return {true, say(t::kIsOff), {}};
+  return {true, named(say(t::kIsOff)), {}};
 }
 Result restart() {
   const Result stopped = stop();
   return stopped.done ? start() : stopped;
 }
+// A Mac gets files where its user looks for downloads.
+fs::path downloads_of_mac() { return here().root / L"Users" / L"darwin" / L"Downloads"; }
+Result take_into_mac(const Files& files) {
+  std::error_code error;
+  const fs::path to = idw::any_length(downloads_of_mac());
+  fs::create_directories(to, error);
+  for (const std::wstring& f : files) {
+    const fs::path into = to / fs::path(f).filename();
+    if (fs::exists(into, error)) return {false, explain("is there already"), {}};
+    fs::copy(idw::any_length(f), into, fs::copy_options::recursive, error);
+    if (error) return {false, explain("cannot write to"), {}};
+  }
+  return {true, fill(t::kCopiedToDownloads, {std::to_wstring(files.size())}), {}};
+}
 Result take(const Files& files) {
+  if (g_mac) return take_into_mac(files);
   Files apps{L"install"}, others{L"share", L"put"};
   std::error_code error;
   for (const std::wstring& f : files)
@@ -350,7 +409,8 @@ void import(const std::wstring& file) {
     if (out->done && at != std::string::npos) out->name = idw::to_wide(said.substr(at + 9, said.find('\n', at) - at - 9));
     if (code) idw::systems::discard(here().home, process);  // nothing is left of it unless it was ended
     const bool plain = said.find("without the graphics") != std::string::npos;
-    out->text = code ? explain(said) : fill(plain ? t::kImportedPlain : t::kImported, {out->name});
+    const bool mac = !code && idw::systems::is_mac(idw::systems::folder(here().home) / out->name / L"root");
+    out->text = code ? explain(said) : fill(plain ? t::kImportedPlain : mac ? t::kMacImported : t::kImported, {out->name});
     if (PostMessageW(g_window, kImportEnded, 0, reinterpret_cast<LPARAM>(out.get()))) out.release();
   }).detach();
 }
@@ -511,7 +571,7 @@ void paint() {
   GetClientRect(g_window, &all);
   {
     Canvas c(dc, all, g_colors.back);
-    for (const auto& [area, color] : {std::pair{at(0, 0, kSide, kHeight), g_colors.card}, {RECT{px(kSide), 0, px(kSide) + 1, px(kHeight)}, g_colors.line}}) {
+    for (const auto& [area, color] : {std::pair{at(0, 0, kSide, kHeight + kMacRow), g_colors.card}, {RECT{px(kSide), 0, px(kSide) + 1, px(kHeight + kMacRow)}, g_colors.line}}) {
       const HBRUSH brush = CreateSolidBrush(color);
       FillRect(c.dc(), &area, brush);
       DeleteObject(brush);
@@ -519,13 +579,14 @@ void paint() {
     constexpr UINT kLine = DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS;
     DrawIconEx(c.dc(), px(16), px(16), g_icon, px(36), px(36), 0, nullptr, DI_NORMAL);
     c.text(L"iBolo64", at(60, 16, kSide - 70, 36), g_big, g_colors.text, kLine);
-    c.text(say(g_one_root ? t::kNamedSystem : t::kSystems), at(18, 68, kSide - 36, 22), g_small, g_colors.faint, kLine);
-    c.text(g_looked && !g_look.has_root ? say(t::kGetStarted) : here().root.parent_path().filename().wstring(), at(kLeft, 14, kAcross - 84, 32), g_title, g_colors.text, kLine);
-    static constexpr struct {
-      t::Text name;
-      int y;
-    } kGroups[] = {{t::kAppsAndFiles, 204}, {t::kCameraAndSound, 382}, {t::kSystemSettings, 464}};
-    for (const auto& group : kGroups) c.text(say(group.name), at(kLeft, group.y, kAcross, 22), g_small, g_colors.faint, kLine);
+    if (g_one_root) c.text(say(t::kNamedSystem), at(18, 68, kSide - 36, 22), g_small, g_colors.faint, kLine);
+    const std::wstring title = here().root.parent_path().filename().wstring();
+    c.text(title == kNone || (g_looked && !g_look.has_root) ? say(t::kGetStarted) : title, at(kLeft, 14, kAcross - 84, 32), g_title, g_colors.text, kLine);
+    const bool mac = g_mac;
+    c.text(say(mac ? t::kFilesAndLogin : t::kAppsAndFiles), at(kLeft, 204, kAcross, 22), g_small, g_colors.faint, kLine);
+    c.text(say(mac ? t::kScreenAndMouse : t::kCameraAndSound), at(kLeft, 382, kAcross, 22), g_small, g_colors.faint, kLine);
+    c.text(say(t::kSystemSettings), at(kLeft, 464, kAcross, 22), g_small, g_colors.faint, kLine);
+    if (mac) c.text(say(t::kMacKeys), at(kLeft, 447, kAcross, 17), g_small, g_colors.faint, DT_SINGLELINE | DT_CENTER | DT_END_ELLIPSIS);
     c.box(at(kLeft, 130, kAcross, 62), 10, g_colors.card, g_colors.line);
     const std::wstring none = L"—";
     const std::wstring values[] = {g_look.runs ? std::to_wstring(g_look.guests) : none, g_look.runs ? gigabytes(g_look.own) + L" GB" : none,
@@ -564,6 +625,14 @@ void draw_system(const DRAWITEMSTRUCT& d) {
   SetViewportOrgEx(dc, before.x, before.y, nullptr);
 }
 
+std::wstring scale_name(unsigned percent) {
+  return percent ? std::to_wstring(percent) + L" %" : std::wstring(say(t::kAutomaticScale));
+}
+
+std::wstring keyboard_name(const idw::mac_keyboard::Layout* layout) {
+  return layout ? idw::to_wide(layout->name) : std::wstring(say(t::kAsInWindows));
+}
+
 std::wstring name_of(const std::string& language) {
   for (const auto& l : idw::settings::languages())
     if (language == l.code) return l.name;
@@ -573,8 +642,15 @@ void draw_item(const DRAWITEMSTRUCT& d) {
   const auto id = static_cast<Id>(d.CtlID);
   if (id == kSystems) return draw_system(d);
   const RECT r = d.rcItem;
-  Canvas c(d.hDC, r, id == kDownload || id == kImport || id == kImportShown || id == kFolderOfAll ? g_colors.card : g_colors.back);
+  Canvas c(d.hDC, r, id == kDownload || id == kImport || id == kImportShown || id == kFolderOfAll || id == kTabIos || id == kTabMac ? g_colors.card : g_colors.back);
   const std::wstring text = text_of(d.hwndItem);
+  if (id == kTabIos || id == kTabMac) {
+    const bool chosen = (id == kTabMac) == g_mac, focused = (d.itemState & ODS_FOCUS) && !(d.itemState & ODS_NOFOCUSRECT);
+    c.box(r, 8, chosen || g_hovered == d.hwndItem ? g_colors.hover : g_colors.card, focused ? g_colors.text : chosen ? g_colors.accent : g_colors.line,
+          static_cast<float>(chosen ? px(2) : px(1)));
+    c.text(text, r, g_text, chosen ? g_colors.text : g_colors.faint, DT_SINGLELINE | DT_CENTER | DT_VCENTER);
+    return;
+  }
   if (id == kStatus) {
     const int size = px(9);
     c.dot(px(1), (r.bottom - size) / 2, size, g_look.runs ? g_colors.good : g_working.empty() ? g_colors.idle : g_colors.accent);
@@ -611,7 +687,8 @@ void draw_item(const DRAWITEMSTRUCT& d) {
   const COLORREF fill = primary ? (hovered != down ? g_colors.accent_hover : g_colors.accent) : off ? g_colors.back
                         : hovered || down                                                    ? g_colors.hover
                                                                                              : g_colors.button;
-  const COLORREF line = focus ? g_colors.text : primary ? g_colors.accent : id == kInstall && hovered ? g_colors.accent : g_colors.line;
+  const bool unprotected = id == kSip && g_look.sip_off && !off;
+  const COLORREF line = focus ? g_colors.text : unprotected ? g_colors.bad : primary ? g_colors.accent : id == kInstall && hovered ? g_colors.accent : g_colors.line;
   c.box(r, id == kInstall ? 10 : 8, fill, line, static_cast<float>(focus ? px(2) : id == kInstall ? px(1) * 1.5f : px(1)), id == kInstall && !focus);
   const COLORREF color = off ? g_colors.idle : primary ? g_colors.on_accent : g_colors.text;
   if (id == kInterface || id == kAbout) {
@@ -627,11 +704,30 @@ void draw_item(const DRAWITEMSTRUCT& d) {
     c.dot(on ? right - height + gap : left + gap, top + gap, height - 2 * gap, g_colors.card);
     return;
   }
-  if (id == kMemory || id == kRefresh || id == kLanguage || id == kSerial) {
-    const std::wstring value = id == kMemory ? std::to_wstring(g_look.memory ? g_look.memory : idw::memory_choice::kOfThePhone) + L" GB"
+  if (id == kSip) {
+    c.text(L"SIP", {px(12), 0, r.right - px(12), r.bottom}, g_text, color, DT_SINGLELINE | DT_VCENTER);
+    c.text(say(g_look.sip_off ? t::kSipOff : t::kSipOn), {px(12), 0, r.right - px(12), r.bottom}, g_text,
+           off ? g_colors.idle : g_look.sip_off ? g_colors.bad : g_colors.faint, DT_SINGLELINE | DT_VCENTER | DT_RIGHT);
+    return;
+  }
+  if (id == kResolution || id == kPointer || id == kGlass || id == kFullScreen) {
+    const std::wstring value = id == kResolution ? std::to_wstring(g_look.panel.width) + L" × " + std::to_wstring(g_look.panel.height)
+                               : id == kGlass      ? say(g_look.glass ? t::kGlassOn : t::kGlassOff)
+                               : id == kFullScreen ? say(g_look.full_screen ? t::kOn : t::kOff)
+                                                 : say(g_look.touch ? t::kAsTouch : t::kAsMouse);
+    const std::wstring name = say(id == kResolution ? t::kResolution : id == kGlass ? t::kGlass : id == kFullScreen ? t::kFullScreen : t::kMouse);
+    const int from = px(12) + c.width(name, g_text) + px(6);
+    c.text(name, {px(12), 0, from, r.bottom}, g_text, color, DT_SINGLELINE | DT_VCENTER);
+    c.text(value, {from, 0, r.right - px(10), r.bottom}, g_text, off ? g_colors.idle : g_colors.faint, DT_SINGLELINE | DT_VCENTER | DT_RIGHT | DT_END_ELLIPSIS);
+    return;
+  }
+  if (id == kMemory || id == kRefresh || id == kLanguage || id == kSerial || id == kScale || id == kKeyboard) {
+    const std::wstring value = id == kScale ? scale_name(g_look.scale)
+                               : id == kKeyboard ? keyboard_name(g_look.keyboard)
+                               : id == kMemory ? std::to_wstring(g_look.memory ? g_look.memory : idw::memory_choice::kOfThePhone) + L" GB"
                                : id == kRefresh ? std::to_wstring(g_look.refresh) + L" Hz"
                                : id == kLanguage ? name_of(g_look.language.code) : idw::to_wide(g_look.serial);
-    const std::wstring name = say(id == kMemory ? t::kMemory : id == kRefresh ? t::kRefreshRate : id == kLanguage ? t::kLanguage : t::kSerial);
+    const std::wstring name = say(id == kKeyboard ? t::kKeyboard : id == kScale ? t::kScaling : id == kMemory ? t::kMemory : id == kRefresh ? t::kRefreshRate : id == kLanguage ? t::kLanguage : t::kSerial);
     const int from = px(14) + c.width(name, g_text) + px(8);
     c.text(name, {px(14), 0, from, r.bottom}, g_text, color, DT_SINGLELINE | DT_VCENTER);
     c.text(value, {from, 0, r.right - px(12), r.bottom}, g_text, off ? g_colors.idle : g_colors.faint, DT_SINGLELINE | DT_VCENTER | DT_RIGHT | DT_END_ELLIPSIS);
@@ -645,8 +741,8 @@ void draw_item(const DRAWITEMSTRUCT& d) {
   const UINT middle = DT_SINGLELINE | DT_CENTER | DT_VCENTER | DT_END_ELLIPSIS;
   const size_t waiting = g_look.waiting.size();
   const int top = waiting ? 7 : 17;
-  c.text(say(t::kDropHere), row(top, 24), g_text, color, middle);
-  c.text(say(t::kOtherFiles), row(top + 26, 20), g_small, off ? g_colors.idle : g_colors.faint, middle);
+  c.text(say(g_mac ? t::kMacDrop : t::kDropHere), row(top, 24), g_text, color, middle);
+  c.text(say(g_mac ? t::kMacLogin : t::kOtherFiles), row(top + 26, 20), g_small, off ? g_colors.idle : g_colors.faint, middle);
   if (waiting)
     c.text(t::fill(g_look.runs ? t::kInstallingNow : t::kInstalledAtStart,
                 {waiting > 1 ? t::fill(t::kAndOthers, {g_look.waiting.front(), std::to_wstring(waiting)}) : g_look.waiting.front()}),
@@ -668,6 +764,11 @@ void put(Id id, int x, int y, int width, int height) {
   SetWindowPos(item(id), nullptr, px(x), px(y), px(width), px(height), SWP_NOZORDER | SWP_NOACTIVATE);
 }
 void lay_out() {
+  put(kTabIos, 8, 58, (kSide - 22) / 2, 30);
+  put(kTabMac, 14 + (kSide - 22) / 2, 58, (kSide - 22) / 2, 30);
+  for (const Id id : {kTabIos, kTabMac}) ShowWindow(item(id), g_one_root ? SW_HIDE : SW_SHOW);
+  put(kResolution, kLeft, 406, kHalf, 40);
+  put(kPointer, kLeft + kHalf + 10, 406, kHalf, 40);
   put(kSystems, 8, 94, kSide - 16, 394);
   put(kImportShown, 16, 496, kSide - 32, 36);
   put(kDownload, 16, 538, kSide - 32, 36);
@@ -685,13 +786,18 @@ void lay_out() {
   put(kCamera, kLeft, 406, kThird, 40);
   put(kMicrophone, kLeft + kThird + 10, 406, kThird, 40);
   put(kSound, kLeft + 2 * (kThird + 10), 406, kThird, 40);
-  put(kMemory, kLeft, 488, kHalf, 40);
+  put(kMemory, kLeft, g_mac ? 536 : 488, kHalf, 40);
   put(kRefresh, kLeft + kHalf + 10, 488, kHalf, 40);
+  put(kScale, kLeft, 488, kHalf, 40);
+  put(kSip, kLeft + kHalf + 10, 536, kHalf, 40);
   put(kLanguage, kLeft, 536, kHalf, 40);
   put(kSerial, kLeft + kHalf + 10, 536, kHalf, 40);
-  put(kGraphics, kLeft, 584, kHalf, 40);
-  put(kClean, kLeft + kHalf + 10, 584, kHalf, 40);
-  put(kMessage, kLeft, 632, kAcross, 38);
+  put(kKeyboard, kLeft, 584, kHalf, 38);
+  put(kGraphics, kLeft, 584, kHalf, 38);  // iOS only, where a Mac has its keyboard
+  put(kClean, kLeft + kHalf + 10, 584, kHalf, 38);
+  put(kGlass, kLeft, 632, kHalf, 38);
+  put(kFullScreen, kLeft + kHalf + 10, 632, kHalf, 38);
+  put(kMessage, kLeft, g_mac ? 632 + kMacRow : 632, kAcross, 38);
   SendMessageW(item(kSystems), LB_SETITEMHEIGHT, 0, px(kRow));
 }
 
@@ -708,7 +814,7 @@ void tell(const std::wstring& text, bool failed = false, const fs::path& file = 
 }
 constexpr DWORD kStyle = (WS_OVERLAPPEDWINDOW & ~(WS_THICKFRAME | WS_MAXIMIZEBOX)) | WS_CLIPCHILDREN;
 void size_window() {
-  RECT frame{0, 0, px(kWidth), px(kHeight)};
+  RECT frame{0, 0, px(kWidth), px(g_mac ? kHeight + kMacRow : kHeight)};
   AdjustWindowRectExForDpi(&frame, kStyle, FALSE, 0, static_cast<UINT>(g_dpi));
   SetWindowPos(g_window, nullptr, 0, 0, frame.right - frame.left, frame.bottom - frame.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
 }
@@ -735,10 +841,10 @@ void refresh() {
   const bool idle = g_working.empty(), runs = g_look.runs || g_look.busy;
   set_text(kStatus, !idle                          ? g_working
                     : !g_looked                    ? say(t::kReading)
-                    : !g_look.has_root             ? say(g_one_root ? t::kNotFound : t::kNoSystem)
+                    : !g_look.has_root             ? say(g_one_root ? t::kNotFound : g_mac ? t::kNoMacYet : t::kNoSystem)
                     : g_look.busy                  ? say(t::kBusy)
-                    : !g_look.runs                 ? say(t::kNotRunning)
-                    : g_look.age < kUntilHome      ? say(t::kComingUp)
+                    : !g_look.runs                 ? named(say(t::kNotRunning))
+                    : g_look.age < kUntilHome      ? named(say(t::kComingUp))
                                                    : say(t::kRunning));
   const HWND focus = GetFocus();
   ShowWindow(item(kStart), runs ? SW_HIDE : SW_SHOW);
@@ -753,8 +859,24 @@ void refresh() {
   set_text(kCamera, switched(g_look.camera, t::kCamera));
   set_text(kMicrophone, switched(g_look.microphone, t::kMicrophone));
   set_text(kSound, switched(g_look.sound, t::kSound));
+  set_text(kResolution, say(t::kResolution) + (L" " + std::to_wstring(g_look.panel.width) + L"x" + std::to_wstring(g_look.panel.height)));
+  set_text(kPointer, say(t::kMouse) + (L" " + std::wstring(say(g_look.touch ? t::kAsTouch : t::kAsMouse))));
+  set_text(kKeyboard, say(t::kKeyboard) + (L" " + keyboard_name(g_look.keyboard)));
+  set_text(kScale, say(t::kScaling) + (L" " + scale_name(g_look.scale)));
+  set_text(kSip, std::wstring(L"SIP ") + say(g_look.sip_off ? t::kSipOff : t::kSipOn));
+  set_text(kGlass, std::wstring(say(t::kGlass)) + L" " + say(g_look.glass ? t::kGlassOn : t::kGlassOff));
+  set_text(kFullScreen, std::wstring(say(t::kFullScreen)) + L" " + say(g_look.full_screen ? t::kOn : t::kOff));
   set_text(kGraphics, switched(g_look.graphics, t::kGraphics));
-  for (const Id id : {kInstall, kFolder, kMemory, kRefresh, kLanguage, kSerial, kCamera, kMicrophone, kSound, kGraphics, kClean}) EnableWindow(item(id), idle && g_look.has_root);
+  const bool mac = g_mac;
+  for (const Id id : {kCamera, kMicrophone, kSound, kLanguage, kSerial, kGraphics}) ShowWindow(item(id), mac ? SW_HIDE : SW_SHOW);
+  for (const Id id : {kResolution, kPointer, kSip, kScale, kKeyboard, kGlass, kFullScreen}) ShowWindow(item(id), mac ? SW_SHOW : SW_HIDE);
+  for (const Id id : {kInstall, kFolder, kMemory, kRefresh, kLanguage, kSerial, kCamera, kMicrophone, kSound, kGraphics, kClean, kResolution, kPointer, kSip, kScale, kKeyboard, kGlass, kFullScreen})
+    EnableWindow(item(id), idle && g_look.has_root);
+  for (const Id id : {kTabIos, kTabMac}) {
+    EnableWindow(item(id), idle);
+    InvalidateRect(item(id), nullptr, FALSE);
+  }
+  InvalidateRect(g_window, nullptr, FALSE);
   EnableWindow(item(kSystems), idle);
   EnableWindow(item(kFolderOfAll), idle && g_looked && !g_import_busy && !g_one_root);
   if (focus && (!IsWindowVisible(focus) || !IsWindowEnabled(focus))) SetFocus(g_window);
@@ -787,9 +909,14 @@ void choose_system(int index) {
     const std::lock_guard hold(g_places_lock);
     g_places.set_root(s.directory / L"root");
   }
+  {
+    const std::lock_guard hold(g_places_lock);
+    g_last[g_mac] = s.name;
+  }
   g_looked = false;
   Look next;
   next.systems = g_look.systems;
+  next.mac = g_mac;
   next.of = s.name;
   g_look = next;
   tell(L"");
@@ -808,12 +935,13 @@ void give(Files files) {
 }
 
 // The button that was pressed; IDCANCEL also for none. `usual`: the one for the Enter key, or else the first.
-int ask(const wchar_t* question, const wchar_t* more, const std::vector<TASKDIALOG_BUTTON>& buttons, int usual = 0) {
+int ask(const wchar_t* question, const wchar_t* more, const std::vector<TASKDIALOG_BUTTON>& buttons, int usual = 0, PCWSTR icon = nullptr) {
   TASKDIALOGCONFIG c{};
   c.cbSize = sizeof c;
   c.hwndParent = g_window;
   c.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_POSITION_RELATIVE_TO_WINDOW;
   c.pszWindowTitle = L"iBolo64";
+  c.pszMainIcon = icon;
   c.pszMainInstruction = question;
   c.pszContent = more;
   c.cButtons = static_cast<UINT>(buttons.size());
@@ -852,8 +980,14 @@ Files choose(bool firmware) {
   IFileOpenDialog* dialog;
   if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog)))) return out;
   const COMDLG_FILTERSPEC apps[] = {{say(t::kIosApps), L"*.ipa"}, {say(t::kAllFiles), L"*.*"}}, systems[] = {{say(t::kIosFirmware), L"*.ipsw"}};
-  dialog->SetFileTypes(firmware ? 1 : 2, firmware ? systems : apps);
-  dialog->SetTitle(say(firmware ? t::kChooseFirmware : t::kChooseIpa));
+  const COMDLG_FILTERSPEC of_mac[] = {{say(t::kMacFirmware), L"*.ipsw"}}, any[] = {{say(t::kAllFiles), L"*.*"}};
+  if (g_mac) {
+    dialog->SetFileTypes(1, firmware ? of_mac : any);
+    if (firmware) dialog->SetTitle(say(t::kChooseMacFirmware));
+  } else {
+    dialog->SetFileTypes(firmware ? 1 : 2, firmware ? systems : apps);
+    dialog->SetTitle(say(firmware ? t::kChooseFirmware : t::kChooseIpa));
+  }
   dialog->SetOptions((firmware ? 0 : FOS_ALLOWMULTISELECT) | FOS_FILEMUSTEXIST | FOS_FORCEFILESYSTEM);
   IShellItemArray* items = nullptr;
   DWORD count = 0;
@@ -927,13 +1061,15 @@ void choose_folder() {
   });
 }
 
-std::wstring when_it_applies() { return say(g_look.runs ? t::kAfterRestart : t::kAtNextStart); }
+std::wstring when_it_applies() { return named(say(g_look.runs ? t::kAfterRestart : t::kAtNextStart)); }
 void choose_memory() {
   const HMENU menu = CreatePopupMenu();
-  for (const unsigned size : {4u, 6u, 8u, 12u}) {
+  const unsigned usual = g_mac ? idw::mac_choice::kMemory : idw::memory_choice::kOfThePhone;
+  for (const unsigned size : {4u, 6u, 8u, 12u, 16u}) {
     if (size >= g_look.total) break;
+    if (g_mac ? size < 6 : size > 12) continue;
     std::wstring text = std::to_wstring(size) + L" GB";
-    if (size == idw::memory_choice::kOfThePhone) text = fill(t::kAsOnPhone, {text});
+    if (size == usual) text = fill(g_mac ? t::kAsOnMac : t::kAsOnPhone, {text});
     AppendMenuW(menu, MF_STRING | (size == g_look.memory ? MF_CHECKED : 0), kGigabytes + size, text.c_str());
   }
   RECT r;
@@ -965,6 +1101,115 @@ void choose_refresh() {
   if (!idw::refresh_choice::write(here().root, rate)) return tell(say(t::kNotSaved), true);
   g_look.refresh = rate;
   tell(fill(t::kRefreshSet, {std::to_wstring(rate) + L" Hz", when_it_applies()}));
+  refresh();
+}
+
+void choose_resolution() {
+  const HMENU menu = CreatePopupMenu();
+  for (size_t i = 0; i < std::size(idw::mac_choice::kPanels); ++i) {
+    const auto& p = idw::mac_choice::kPanels[i];
+    std::wstring text = std::to_wstring(p.width) + L" × " + std::to_wstring(p.height);
+    if (p == idw::mac_choice::kOfTheMac) text = fill(t::kAsOnMac, {text});
+    AppendMenuW(menu, MF_STRING | (p == g_look.panel ? MF_CHECKED : 0), kResolutions + i, text.c_str());
+  }
+  RECT r;
+  GetWindowRect(item(kResolution), &r);
+  const int picked = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_BOTTOMALIGN, r.left, r.top, 0, g_window, nullptr);
+  DestroyMenu(menu);
+  if (picked < kResolutions) return;
+  const auto& panel = idw::mac_choice::kPanels[static_cast<size_t>(picked - kResolutions)];
+  if (panel == g_look.panel) return;
+  if (!idw::mac_choice::write(here().root, panel)) return tell(say(t::kNotSaved), true);
+  g_look.panel = panel;
+  tell(named(fill(t::kResolutionSet, {std::to_wstring(panel.width) + L" × " + std::to_wstring(panel.height), when_it_applies()})));
+  refresh();
+}
+
+void choose_scale() {
+  namespace display = idw::mac_display;
+  const HMENU menu = CreatePopupMenu();
+  std::vector<unsigned> sizes{0};
+  sizes.insert(sizes.end(), std::begin(display::kSizes), std::end(display::kSizes));
+  for (size_t i = 0; i < sizes.size(); ++i)
+    AppendMenuW(menu, MF_STRING | (sizes[i] == g_look.scale ? MF_CHECKED : 0), kScales + i, scale_name(sizes[i]).c_str());
+  RECT r;
+  GetWindowRect(item(kScale), &r);
+  const int picked = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_BOTTOMALIGN, r.left, r.top, 0, g_window, nullptr);
+  DestroyMenu(menu);
+  if (picked < kScales) return;
+  const unsigned scale = sizes[picked - kScales];
+  if (scale == g_look.scale) return;
+  if (!display::write(here().root, scale)) return tell(say(t::kNotSaved), true);
+  g_look.scale = scale;
+  tell(named(fill(t::kScalingSet, {scale_name(scale), g_look.runs ? named(say(t::kAtOnce)) : when_it_applies()})));
+  refresh();
+}
+
+void choose_keyboard() {
+  namespace keyboard = idw::mac_keyboard;
+  const HMENU menu = CreatePopupMenu();
+  const std::wstring windows = std::wstring(say(t::kAsInWindows)) + L" (" + idw::to_wide(keyboard::of_windows().name) + L")";
+  AppendMenuW(menu, MF_STRING | (g_look.keyboard ? 0 : MF_CHECKED), kKeyboards, windows.c_str());
+  AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+  for (size_t i = 0; i < std::size(keyboard::kLayouts); ++i)
+    AppendMenuW(menu, MF_STRING | (&keyboard::kLayouts[i] == g_look.keyboard ? MF_CHECKED : 0), kKeyboards + 1 + i,
+                idw::to_wide(keyboard::kLayouts[i].name).c_str());
+  RECT r;
+  GetWindowRect(item(kKeyboard), &r);
+  const int picked = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_BOTTOMALIGN, r.left, r.top, 0, g_window, nullptr);
+  DestroyMenu(menu);
+  if (picked < kKeyboards) return;
+  const keyboard::Layout* layout = picked == kKeyboards ? nullptr : &keyboard::kLayouts[picked - kKeyboards - 1];
+  if (layout == g_look.keyboard) return;
+  if (!keyboard::write(here().root, layout)) return tell(say(t::kNotSaved), true);
+  g_look.keyboard = layout;
+  tell(named(fill(t::kKeyboardSet, {keyboard_name(layout), when_it_applies()})));
+  refresh();
+}
+
+void choose_pointer() {
+  const HMENU menu = CreatePopupMenu();
+  AppendMenuW(menu, MF_STRING | (g_look.touch ? 0 : MF_CHECKED), kPointers, say(t::kAsMouse));
+  AppendMenuW(menu, MF_STRING | (g_look.touch ? MF_CHECKED : 0), kPointers + 1, say(t::kAsTouch));
+  RECT r;
+  GetWindowRect(item(kPointer), &r);
+  const int picked = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_BOTTOMALIGN, r.left, r.top, 0, g_window, nullptr);
+  DestroyMenu(menu);
+  if (picked < kPointers) return;
+  const bool touch = picked == kPointers + 1;
+  if (touch == g_look.touch) return;
+  if (!idw::pointer_choice::write(here().root, touch)) return tell(say(t::kNotSaved), true);
+  g_look.touch = touch;
+  tell(named(fill(t::kMouseSet, {say(touch ? t::kAsTouch : t::kAsMouse), when_it_applies()})));
+  refresh();
+}
+
+// A warning before SIP is turned off; its first button keeps it on.
+void choose_sip() {
+  const bool off = !g_look.sip_off;
+  if (off && ask(say(t::kSipQuestion), say(t::kSipWarning), {{IDCANCEL, say(t::kCancel)}, {IDOK, say(t::kSipDisable)}}, 0, TD_WARNING_ICON) != IDOK)
+    return;
+  if (!idw::sip_choice::write(here().root, off)) return tell(say(t::kNotSaved), true);
+  g_look.sip_off = off;
+  tell(named(fill(t::kSipSet, {say(off ? t::kSipOff : t::kSipOn), when_it_applies()})), off);
+  refresh();
+}
+
+void choose_glass() {
+  const bool on = !g_look.glass;
+  if (on && ask(say(t::kGlassQuestion), say(t::kGlassWarning), {{IDCANCEL, say(t::kCancel)}, {IDOK, say(t::kGlassEnable)}}, 0, TD_WARNING_ICON) != IDOK)
+    return;
+  if (!idw::mac_glass::write(here().root, on)) return tell(say(t::kNotSaved), true);
+  g_look.glass = on;
+  tell(named(fill(t::kGlassSet, {say(on ? t::kGlassOn : t::kGlassOff), when_it_applies()})));
+  refresh();
+}
+
+void choose_full_screen() {
+  const bool on = !g_look.full_screen;
+  if (!idw::full_screen_choice::write(here().root, on)) return tell(say(t::kNotSaved), true);
+  g_look.full_screen = on;
+  tell(named(fill(t::kFullScreenSet, {say(on ? t::kOn : t::kOff), when_it_applies()})));
   refresh();
 }
 
@@ -1101,8 +1346,10 @@ void label() {
   SetWindowTextW(item(kStart), say(t::kStart));
   SetWindowTextW(item(kRestart), say(t::kRestart));
   SetWindowTextW(item(kStop), say(t::kShutDown));
-  SetWindowTextW(item(kInstall), say(t::kChooseIpa));
-  SetWindowTextW(item(kFolder), say(t::kSharedFolder));
+  SetWindowTextW(item(kInstall), say(g_mac ? t::kMacDrop : t::kChooseIpa));
+  SetWindowTextW(item(kFolder), say(g_mac ? t::kDownloads : t::kSharedFolder));
+  SetWindowTextW(item(kTabIos), say(t::kTabIos));
+  SetWindowTextW(item(kTabMac), say(t::kTabMac));
   SetWindowTextW(item(kShot), say(t::kScreenshot));
   SetWindowTextW(item(kSerial), say(t::kSerial));
   SetWindowTextW(item(kClean), say(t::kClean));
@@ -1134,12 +1381,55 @@ void choose_interface() {
   refresh();
 }
 
+void label();
+void lay_out();
+void show_tab(bool mac) {
+  g_mac = mac;
+  size_window();
+  find_system();
+  const std::wstring name = here().root.parent_path().filename().wstring();
+  std::string wrong;
+  if (name != kNone) idw::systems::use(here().home, name, &wrong);  // so that the command line agrees
+  g_looked = false;
+  g_look = Look{};
+  g_look.mac = mac;
+  g_look.of = name;
+  label();
+  refresh();
+  SetEvent(g_look_now);
+}
+// Said once: the first time the macOS tab is there.
+void warn_of_mac_memory() {
+  if (!g_mac || g_one_root) return;
+  const fs::path said = here().home / L"mac-memory-said";
+  std::error_code error;
+  if (fs::exists(said, error)) return;
+  MEMORYSTATUSEX memory{};
+  memory.dwLength = sizeof memory;
+  GlobalMemoryStatusEx(&memory);
+  // Windows keeps a little of it to itself: 31.8 GB are the 32 of the PC.
+  const std::wstring gigabytes = std::to_wstring((memory.ullTotalPhys + (1ull << 29)) >> 30);
+  fs::create_directories(here().home, error);
+  if (const HANDLE file = CreateFileW(said.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr); file != INVALID_HANDLE_VALUE)
+    CloseHandle(file);
+  ask(say(t::kMacMemoryTitle), fill(t::kMacMemory, {gigabytes}).c_str(), {{IDOK, L"OK"}}, 0, TD_WARNING_ICON);
+}
+
+void choose_tab(bool mac) {
+  if (g_one_root || g_mac == mac || !g_working.empty()) return;
+  tell(L"");
+  show_tab(mac);
+  warn_of_mac_memory();
+}
+
 // The browser does it, from Apple.
 void download_firmware() {
   constexpr wchar_t kFirmware[] =
       L"https://updates.cdn-apple.com/2026FallFCS/c88fcdd7-5c0b-4f57-81f3-42fc081327fc/iPhone14,7_27.2.1_24B156_Restore.ipsw";
-  const bool opened = reinterpret_cast<INT_PTR>(ShellExecuteW(g_window, L"open", kFirmware, nullptr, nullptr, SW_SHOWNORMAL)) > 32;
-  tell(say(opened ? t::kDownloadOpened : t::kNoBrowser), !opened);
+  constexpr wchar_t kOfMac[] =
+      L"https://updates.cdn-apple.com/2026FallFCS/c202a724-db7e-4d56-917b-110aa0226507/UniversalMac_27.2.1_26B131_Restore.ipsw";
+  const bool opened = reinterpret_cast<INT_PTR>(ShellExecuteW(g_window, L"open", g_mac ? kOfMac : kFirmware, nullptr, nullptr, SW_SHOWNORMAL)) > 32;
+  tell(say(!opened ? t::kNoBrowser : g_mac ? t::kDownloadOpenedMac : t::kDownloadOpened), !opened);
 }
 
 // A version as one number that can be compared; 0: none.
@@ -1320,16 +1610,21 @@ void press(int id) {
     return;
   }
   if (id == kInterface) return choose_interface();
+  if (id == kTabIos || id == kTabMac) return choose_tab(id == kTabMac);
   if (id == kDownload) return download_firmware();
   if (id == kAbout) return show_about();
   if (!g_working.empty()) return;
   switch (id) {
-    case kStart: return work(say(t::kStarting), start);
+    case kStart: {
+      std::error_code error;  // no log yet: it never started
+      if (g_mac && !fs::exists(here().log, error)) ask(say(t::kMacFirstStart), say(t::kMacFirstStartMore), {{IDOK, L"OK"}});
+      return work(say(t::kStarting), start);
+    }
     case kStop:
-      if (confirmed(say(t::kAskShutDown), say(t::kShutDown))) work(say(t::kShuttingDown), stop);
+      if (confirmed(named(say(t::kAskShutDown)).c_str(), say(t::kShutDown), named(say(t::kUnsavedIsLost)).c_str())) work(say(t::kShuttingDown), stop);
       return;
     case kRestart:
-      if (confirmed(say(t::kAskRestart), say(t::kRestart))) work(say(t::kRestarting), restart);
+      if (confirmed(named(say(t::kAskRestart)).c_str(), say(t::kRestart), named(say(t::kUnsavedIsLost)).c_str())) work(say(t::kRestarting), restart);
       return;
     case kInstall: return give(choose(false));
     case kFolderOfAll: return choose_folder();
@@ -1343,7 +1638,21 @@ void press(int id) {
     case kGraphics: return switch_graphics();
     case kShot: return work(say(t::kShooting), shoot);
     case kClean: return work(say(t::kCleaning), clean);
+    case kResolution: return choose_resolution();
+    case kPointer: return choose_pointer();
+    case kScale: return choose_scale();
+    case kKeyboard: return choose_keyboard();
+    case kSip: return choose_sip();
+    case kGlass: return choose_glass();
+    case kFullScreen: return choose_full_screen();
     case kFolder: {
+      if (g_mac) {
+        std::error_code error;
+        const fs::path downloads = downloads_of_mac();
+        fs::create_directories(idw::any_length(downloads), error);
+        ShellExecuteW(g_window, L"open", downloads.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        return;
+      }
       std::wstring said, wrong;
       if (!idw::share::command(here().root, {L"open"}, &said, &wrong)) tell(explain(idw::to_utf8(wrong)), true);
       return;
@@ -1375,7 +1684,7 @@ LRESULT CALLBACK handle(HWND window, UINT message, WPARAM w, LPARAM l) {
       };
       add(L"STATIC", WS_VISIBLE | SS_OWNERDRAW, kStatus);
       add(L"LISTBOX", WS_VISIBLE | WS_TABSTOP | WS_VSCROLL | LBS_OWNERDRAWFIXED | LBS_HASSTRINGS | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT, kSystems);
-      for (const Id id : {kDownload, kImport, kFolderOfAll, kStart, kRestart, kStop, kInstall, kFolder, kShot, kMemory, kRefresh, kLanguage, kSerial, kGraphics, kClean, kCamera, kMicrophone, kSound, kAbout, kInterface})
+      for (const Id id : {kDownload, kTabIos, kTabMac, kImport, kFolderOfAll, kResolution, kPointer, kSip, kScale, kKeyboard, kGlass, kFullScreen, kStart, kRestart, kStop, kInstall, kFolder, kShot, kMemory, kRefresh, kLanguage, kSerial, kGraphics, kClean, kCamera, kMicrophone, kSound, kAbout, kInterface})
         SetWindowSubclass(add(L"BUTTON", WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW, id), button_proc, 0, 0);
       add(L"STATIC", WS_VISIBLE | SS_OWNERDRAW | SS_NOTIFY, kMessage);
       add(L"STATIC", SS_OWNERDRAW, kImportShown);
@@ -1424,9 +1733,16 @@ LRESULT CALLBACK handle(HWND window, UINT message, WPARAM w, LPARAM l) {
       g_import_busy = false;
       SetWindowTextW(item(kImport), say(t::kImport));
       ShowWindow(item(kImportShown), SW_HIDE);
-      std::string wrong;
-      if (ended->done && !g_one_root && !g_look.has_root && idw::systems::use(here().home, ended->name, &wrong)) {  // the first one
-        find_system();
+      // To the new system: when it is of the other tab, or the first one of this.
+      if (ended->done && !g_one_root && g_working.empty()) {
+        const bool mac = idw::systems::is_mac(idw::systems::folder(here().home) / ended->name / L"root");
+        if (mac != g_mac || !g_look.has_root) {
+          {
+            const std::lock_guard hold(g_places_lock);
+            g_last[mac] = ended->name;
+          }
+          show_tab(mac);
+        }
       }
       tell(g_cancelled ? say(t::kImportCancelled) : ended->text, !ended->done && !g_cancelled);
       SetEvent(g_look_now);
@@ -1553,9 +1869,16 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, wchar_t*, int show) {
   if (files.size() >= 2 && files[0] == L"--root") {
     g_one_root = true;
     g_places.set_root(files[1]);
+    g_mac = idw::systems::is_mac(g_places.root);
     files.erase(files.begin(), files.begin() + 2);
   } else {
     fs::create_directories(g_places.home, error);
+    // The tab of the system used last, or else of one that is there.
+    const auto all = idw::systems::all(g_places.home);
+    const std::wstring name = idw::systems::current(g_places.home);
+    auto found = std::find_if(all.begin(), all.end(), [&](const auto& s) { return !_wcsicmp(s.name.c_str(), name.c_str()); });
+    if (found == all.end()) found = std::find_if(all.begin(), all.end(), [](const auto& s) { return s.complete; });
+    g_mac = found != all.end() && found->mac;
     find_system();
   }
   for (std::wstring& f : files) f = fs::absolute(f, error).wstring();
@@ -1597,6 +1920,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, wchar_t*, int show) {
   ShowWindow(g_window, show);
   std::thread(keep_looking).detach();
   give(files);
+  warn_of_mac_memory();  // the window may open on that tab
 
   for (MSG m; GetMessageW(&m, nullptr, 0, 0) > 0;) {
     if (IsDialogMessageW(g_window, &m)) continue;

@@ -120,6 +120,31 @@ ibolo64 folder C:\iOS move          # move the existing systems too
 ibolo64 clean                       # clear the cache
 ```
 
+## macOS (experimental)
+
+For comfortable use, macOS needs a PC with 24 GB of RAM or more.
+
+iBolo64 can also start macOS 27.2.1, as iDroid does. It is slow and unfinished: the login window takes several minutes, and much of the system is untested.
+
+1. Open the **macOS** tab of the control window and drop Apple's `UniversalMac_27.2.1_26B131_Restore.ipsw` on it. You need to provide the IPSW yourself (about 25.6 GB). Importing it needs 55 GB of free disk space.
+2. Click "Start". The login is user `darwin`, password `darwin`. The first minutes may be slow. After entering the password, do not restart or shut down macOS for a few minutes, while it indexes and settles. macOS also says that `osascript` can run in the background: this is iBolo64's script, which shares the clipboard and fits the screen to the window. Leave it on.
+
+| Setting on the macOS tab | Default | Takes effect |
+|---|---|---|
+| Screen size (1440 × 900 to 3840 × 2160): the most pixels macOS draws | 2560 × 1600 | Next start |
+| Scaling, the size of things: automatic (as in Windows), or 100 % to 300 % | Automatic | At once |
+| Refresh rate (60, 90 or 120 Hz) | 60 Hz | Next start |
+| Mouse: the PC's mouse is the Mac's pointer, or a finger on its screen | Mouse | Next start |
+| Keyboard layout | The one of Windows | Next start |
+| System Integrity Protection | On | Next start |
+| Enable Liquid Glass (may reduce graphics performance) | Off | Next start |
+
+Ctrl is ⌘ Command, Alt is ⌥ Option, the right Ctrl is ⌃ Control.
+
+Once logged in, the Mac's screen takes the shape of the window, also over the whole screen (16:9, 16:10 or another). The size of things also changes from the menu of the window's title bar, or with the two magnifiers of the bar at the top of the screen in full screen.
+
+Turning System Integrity Protection off lets programs of the Mac change, and break, its system. The command line has the same settings: `ibolo64 resolution`, `ibolo64 scale auto|100|125|150|175|200|250|300` (at once, while the Mac runs), `ibolo64 keyboard`, `ibolo64 pointer mouse|touch`, `ibolo64 sip on|off`, `ibolo64 glass on|off`. `ibolo64 type` presses the keys of a U.S. keyboard.
+
 ## Building and packaging
 
 ```powershell

@@ -42,16 +42,19 @@ bool whole_pages(uint64_t* address, uint64_t* size) {
 int map_anon(uint64_t* at, uint64_t size, uint64_t mask, uint32_t flags, int prot) {
   uint64_t address = *at;
   if (!size) return kInvalidArgument;
-  if (size > space::kHi - space::kLo) return kNoSpace;
+  if (size > space::g_hi - space::kLo) return kNoSpace;
   size = round_up(size);
   if (flags & kAnywhere) {
     // Low bits of the mask may be anything within a page; more of it asks for alignment.
     uint64_t alignment = kPage;
-    while (alignment <= mask && alignment < space::kHi) alignment <<= 1;
+    while (alignment <= mask && alignment < space::g_hi) alignment <<= 1;
     const bool heap = heap_tag(flags >> 24);
     const uint64_t low = heap ? kHeapStart : space::kLo, high = heap ? kHeapEnd : kDefaultEnd;
     const uint64_t hint = address >= low && address < high ? address : heap ? kHeapStart : kDefaultHint;
     address = space::map_between(low, high, hint, alignment, size, static_cast<uint32_t>(prot));
+    // On a Mac, what has no room there goes above the heap (as iDroid's kernel/vm.cpp).
+    if (!address && space::g_hi == space::kHiMac)
+      address = space::map_between(kHeapEnd, space::g_hi, kHeapEnd, alignment, size, static_cast<uint32_t>(prot));
     if (!address) return kNoSpace;
   } else {
     if (address < space::kLo || (address & (kPage - 1)) || (address & mask)) return kInvalidAddress;

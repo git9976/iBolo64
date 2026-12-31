@@ -1,5 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "base/full_screen_choice.h"
+#include "base/pointer_choice.h"
+#include "base/mac_display.h"
+#include "base/mac_glass.h"
+#include "base/mac_keyboard.h"
+#include "base/mac_time_zone.h"
+#include "base/sip_choice.h"
+#include "ikernel/disk_images.h"
+#include "ikernel/mac_helper.h"
+#include "ikernel/tty.h"
+#include "ikernel/volumes.h"
 #include "ikernel/session.h"
 
 #include <windows.h>
@@ -113,6 +124,8 @@ void set_up(int32_t first_pid, const idroid::gpu::Device* gpu = nullptr) {
   identity::init();
   policy::init();
   channels::init();
+  tty::init();
+  volumes::init();
   file_events::init();
   parcels::init();
   idroid::gpu::init(gpu);  // before the registry, which has it
@@ -249,7 +262,25 @@ int host(const wchar_t* root, const Process& options, const panel_window::Option
   const auto& phone = idroid::identity::get();
   idroid::gpu::Device gpu;
   gpu.camera = *root && camera_host::installed(root);
-  const bool shows = panel_window::start(screen, finish, phone.panel_width, phone.panel_height);
+  panel_window::Options window = screen;
+  window.mac = idroid::identity::mac();
+  window.mouse = window.mac && !(*root && pointer_choice::touch(root));
+  window.full_screen = window.mac && *root && full_screen_choice::on(root);
+  SetEnvironmentVariableW(idroid::identity::kSipVariable, window.mac && *root && sip_choice::off(root) ? L"1" : nullptr);
+  // A Mac has /Volumes on its Data volume, which the firmware's system volume comes without.
+  if (window.mac && *root) {
+    CreateDirectoryW((std::wstring(root) + L"\\Volumes").c_str(), nullptr);
+    mac_display::apply(root);
+    mac_keyboard::apply(root);
+    if (launchd) mac_glass::apply(root);  // not for the programs it runs itself
+    if (launchd) disk_images::boot(root);
+    if (launchd) mac_helper::install(root);
+    if (launchd) window.shared = std::wstring(root) + mac_helper::kHostFolder;
+    if (launchd) window.root = root;
+    if (launchd) tty::boot(root);
+    if (launchd) mac_time_zone::apply(root);
+  }
+  const bool shows = panel_window::start(window, finish, phone.panel_width, phone.panel_height);
   if (launchd && !options.gpu) logf("ikernel: graphics acceleration is off: the processor draws");
   const bool has_gpu = shows && launchd && options.gpu &&
                        gpu_host::start(panel_window::gpu_area(), panel_window::show_gpu_area, phone.panel_width, phone.panel_height,
@@ -320,7 +351,7 @@ int host(const wchar_t* root, const Process& options, const panel_window::Option
 
 void guest(wchar_t** arguments) {
   const auto number = [](const wchar_t* text) { return static_cast<uintptr_t>(wcstoull(text, nullptr, 16)); };
-  if (!guest_space::reserve()) {
+  if (!guest_space::reserve(idroid::identity::mac() ? guest_space::kHiMac : guest_space::kHiPhone)) {
     logf("ikernel: cannot reserve the guest address range (error %lu)", GetLastError());
     ExitProcess(kCannotRun);
   }

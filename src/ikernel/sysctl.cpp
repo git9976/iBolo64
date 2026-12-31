@@ -20,6 +20,8 @@
 #include "ikernel/commpage.h"
 #include "ikernel/interfaces.h"
 #include "vm/guest_space.h"
+#include "xnu/identity.h"
+#include "ikernel/tty.h"
 #include "xnu/proc.h"
 #include "xnu/shm.h"
 
@@ -29,6 +31,8 @@ namespace {
 using files::Result;
 namespace space = guest_space;
 namespace proc = idroid::proc;
+// A Mac's answers below follow iDroid's kernel/bsd_sysctl.cpp.
+namespace device = idroid::identity;
 
 constexpr int kEperm = 1, kEnoent = 2, kEnomem = 12, kEfault = 14, kEinval = 22, kEnametoolong = 63;
 
@@ -88,14 +92,16 @@ const Entry kEntries[] = {
     {"kern.maxvnodes", {1, 5}, []() -> Value { return Int{150000}; }},
     {"kern.osrevision", {1, 3}, []() -> Value { return Int{199506}; }},
     {"kern.version", {1, 4}, []() -> Value {
-       return Text{"Darwin Kernel Version 27.2.0: Tue Oct 13 21:26:30 PDT 2026; "
-                   "root:xnu-13432.42.3~28/RELEASE_ARM64_T8110"};
+       return Text{device::mac() ? "Darwin Kernel Version 27.2.0: Tue Oct 13 21:26:30 PDT 2026; "
+                                   "root:xnu-13432.42.3~28/RELEASE_ARM64_T8103"
+                                 : "Darwin Kernel Version 27.2.0: Tue Oct 13 21:26:30 PDT 2026; "
+                                   "root:xnu-13432.42.3~28/RELEASE_ARM64_T8110"};
      }},
     {"kern.maxproc", {1, 6}, []() -> Value { return Int{2000}; }},
     {"kern.maxfiles", {1, 7}, []() -> Value { return Int{150000}; }},
     {"kern.argmax", {1, 8}, []() -> Value { return Int{1048576}; }},
     {"kern.securelevel", {1, 9}, zero},
-    {"kern.hostname", {1, 10}, []() -> Value { return Text{"iPhone"}; }},
+    {"kern.hostname", {1, 10}, []() -> Value { return Text{device::get().hostname}; }},
     {"kern.clockrate", {1, 12}, []() -> Value { return ClockRate{100, 10000, 0, 100, 100}; }},
     {"kern.boottime", {1, 21}, boot_time},
     {"kern.uuid", {0, 0}, []() -> Value { return Text{"2E2AB47B-9C29-3D5B-9F11-2F6E6C2C1A27"}; }},
@@ -108,9 +114,9 @@ const Entry kEntries[] = {
     {"security.mac.sandbox.audio_active", {0, 0}, zero},
     {"kern.maxfilesperproc", {1, 29}, []() -> Value { return Int{10240}; }},
     {"kern.usrstack64", {1, 59}, []() -> Value { return Quad{0x170000000}; }},
-    {"kern.osversion", {1, 65}, []() -> Value { return Text{"24B156"}; }},
-    {"kern.osproductversion", {0, 0}, []() -> Value { return Text{"27.2.1"}; }},
-    {"kern.osproductversioncompat", {0, 0}, []() -> Value { return Text{"27.2.1"}; }},
+    {"kern.osversion", {1, 65}, []() -> Value { return Text{device::get().os_build}; }},
+    {"kern.osproductversion", {0, 0}, []() -> Value { return Text{device::get().os_version}; }},
+    {"kern.osproductversioncompat", {0, 0}, []() -> Value { return Text{device::get().os_version}; }},
     {"kern.osreleasetype", {0, 0}, []() -> Value { return Text{"User"}; }},
     {"kern.secure_kernel", {0, 0}, one},
     // There is no Bluetooth controller: bluetoothd stays up without one only in a virtual machine.
@@ -128,13 +134,13 @@ const Entry kEntries[] = {
     {"kern.minimalboot", {0, 0}, zero},
     {"kern.exclaves_status", {0, 0}, []() -> Value { return Int{0xFF}; }},  // not supported
     {"hw.osenvironment", {0, 0}, []() -> Value { return Text{""}; }},
-    {"hw.target", {0, 0}, []() -> Value { return Text{"D27AP"}; }},
+    {"hw.target", {0, 0}, []() -> Value { return Text{device::get().board}; }},
     {"hw.features.allows_security_research", {0, 0}, zero},
     {"security.mac.lockdown_mode_state", {0, 0}, zero},
-    {"hw.machine", {6, 1}, []() -> Value { return Text{"iPhone14,7"}; }},
-    {"hw.model", {6, 2}, []() -> Value { return Text{"D27AP"}; }},
-    {"hw.product", {0, 0}, []() -> Value { return Text{"iPhone14,7"}; }},
-    {"hw.targettype", {0, 0}, []() -> Value { return Text{"D27"}; }},
+    {"hw.machine", {6, 1}, []() -> Value { return Text{device::mac() ? "arm64" : device::get().machine}; }},
+    {"hw.model", {6, 2}, []() -> Value { return Text{device::mac() ? device::get().machine : device::get().board}; }},
+    {"hw.product", {0, 0}, []() -> Value { return Text{device::get().machine}; }},
+    {"hw.targettype", {0, 0}, []() -> Value { return Text{device::get().target_type}; }},
     {"hw.ncpu", {6, 3}, cpus},
     {"hw.byteorder", {6, 4}, []() -> Value { return Int{1234}; }},
     {"hw.physmem", {6, 5}, short_memory},
@@ -152,7 +158,7 @@ const Entry kEntries[] = {
     {"hw.cputype", {0, 0}, []() -> Value { return Int{0x0100000C}; }},
     {"hw.cpusubtype", {0, 0}, []() -> Value { return Int{2}; }},
     {"hw.cpu64bit_capable", {0, 0}, one},
-    {"hw.cpufamily", {0, 0}, []() -> Value { return Int{static_cast<int32_t>(commpage::kCpuFamily)}; }},
+    {"hw.cpufamily", {0, 0}, []() -> Value { return Int{static_cast<int32_t>(device::mac() ? commpage::kCpuFamilyOfMac : commpage::kCpuFamily)}; }},
     {"hw.cpusubfamily", {0, 0}, []() -> Value { return Int{2}; }},
     {"hw.cachelinesize", {0, 0}, []() -> Value { return Quad{128}; }},
     {"hw.l1icachesize", {0, 0}, []() -> Value { return Quad{131072}; }},
@@ -196,7 +202,7 @@ const Entry kEntries[] = {
     {"kern.memorystatus_level", {0, 0}, free_memory_percent},
     {"kern.prng.user_reseed_count", {0, 0}, zero_quad},
     {"hw.ephemeral_storage", {0, 0}, zero},
-    {"hw.jetsam_properties_product_type", {0, 0}, []() -> Value { return Text{"D27"}; }},
+    {"hw.jetsam_properties_product_type", {0, 0}, []() -> Value { return Text{device::get().target_type}; }},
     {"hw.perflevel0.name", {0, 0}, []() -> Value { return Text{"Performance"}; }},
     {"hw.perflevel0.physicalcpu", {0, 0}, cpus},
     {"hw.perflevel0.physicalcpu_max", {0, 0}, cpus},
@@ -209,7 +215,7 @@ const Entry kEntries[] = {
     {"security.mac.lockdown_mode_state_public", {0, 0}, zero},
     {"security.mac.amfi.developer_mode_status", {0, 0}, one},
     {"security.mac.sandbox.sentinel", {0, 0}, []() -> Value { return Text{".sb-00000000"}; }},
-    {"machdep.cpu.brand_string", {0, 0}, []() -> Value { return Text{"Apple Silicon"}; }},
+    {"machdep.cpu.brand_string", {0, 0}, []() -> Value { return Text{device::mac() ? "Apple M1" : "Apple Silicon"}; }},
 };
 constexpr int kEntryCount = sizeof kEntries / sizeof *kEntries;
 constexpr int kMadeUp = 0x1000;  // number of the first variable without a classic one
@@ -320,6 +326,11 @@ void fill_process(const proc::Info& info, uint8_t (&b)[kProcessSize]) {
   put(428, info.cred.egid);
   put(560, info.parent);
   put(564, info.group);
+  uint32_t terminal = ~0u;  // NODEV
+  int32_t front = 0;
+  if (tty::controlling(info.session, &terminal, &front)) put(32, kLp64 | 2u);  // P_CONTROLT
+  put(572, terminal);
+  put(576, front);
 }
 
 // {1, 14, selection, argument}

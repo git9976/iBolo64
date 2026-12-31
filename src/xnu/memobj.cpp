@@ -13,6 +13,7 @@
 
 #include "kernel/ipc.h"
 #include "log.h"
+#include "proc.h"
 #include "shm.h"
 #include "vm.h"
 #include "wrappers/guest_cpu.h"
@@ -23,7 +24,7 @@ namespace {
 namespace space = idw::guest_space;
 
 constexpr int kSuccess = 0, kInvalidAddress = 1, kNoSpace = 3, kInvalidArgument = 4, kFailure = 5,
-              kResourceShortage = 6, kNotSupported = 46;
+              kResourceShortage = 6;
 constexpr uint32_t kMaxEntries = 16384;
 constexpr uint32_t kAnywhere = 1, kOverwrite = 0x4000, kReturnDataAddress = 0x100000;
 constexpr uint32_t kNamedCreate = 0x020000, kPurgable = 0x040000;
@@ -35,10 +36,22 @@ struct Entry {
   HANDLE section;  // in the first process
   uint64_t offset, size, length, object;
 };
+// Memory one process mapped into another, taken at its first use. Follows iDroid's
+// kernel/memobj.cpp.
+struct Given {
+  int32_t pid;     // of the process it is for; 0: free
+  HANDLE section;  // in the first process
+  uint64_t address, size, offset, length, object;
+  uint32_t prot;
+  bool copy;
+};
+constexpr uint32_t kMaxGiven = 4096;
 struct Table {
   shm::Lock lock;
   uint32_t keeper;  // the first process
   Entry entries[kMaxEntries];
+  uint64_t next_given;
+  Given given[kMaxGiven];
 };
 Table* g_table;
 
@@ -86,10 +99,71 @@ int map_object(const space::Object& object, uint64_t* address, uint64_t size, ui
   return kSuccess;
 }
 
+// Takes what another process gave this one in the range: called at the first use of it.
+bool take_given(uint64_t address, uint64_t size) {
+  static SRWLOCK one = SRWLOCK_INIT;  // of this process: the others wait for what one takes
+  AcquireSRWLockExclusive(&one);
+  const int32_t self = proc::self_pid();
+  for (uint32_t i = 0; i < kMaxGiven; ++i) {
+    Given given;
+    {
+      shm::Hold hold(g_table->lock);
+      given = g_table->given[i];
+      if (given.pid != self || given.address >= address + size || address >= given.address + given.size) continue;
+      g_table->given[i].pid = 0;
+    }
+    space::Object object{nullptr, given.offset, given.length, given.object};
+    const HANDLE process = keeper(*g_table);
+    if (process && DuplicateHandle(process, given.section, GetCurrentProcess(), &object.section, 0, TRUE,
+                                   DUPLICATE_SAME_ACCESS | DUPLICATE_CLOSE_SOURCE)) {
+      uint64_t at = given.address;
+      if (map_object(object, &at, given.size, 0, kOverwrite, given.copy, static_cast<int>(given.prot)))
+        logf("ikernel: cannot take memory at %#llx", static_cast<unsigned long long>(given.address));
+      CloseHandle(object.section);
+    }
+    if (process) CloseHandle(process);
+  }
+  space::Extent there;
+  const bool mapped = space::extent(address, &there) && there.start <= address;
+  ReleaseSRWLockExclusive(&one);
+  return mapped;
+}
+
+// Leaves `object` for the process of `pid`, at an address of the given range.
+int give(int32_t pid, const space::Object& object, uint64_t size, uint64_t mask, int prot, bool copy, uint64_t* address) {
+  if (size > space::kGivenHi - space::kGivenLo) return kNoSpace;
+  const uint64_t align = mask && !(mask & (mask + 1)) && mask + 1 > vm::kPage ? mask + 1 : vm::kPage;
+  const HANDLE process = keeper(*g_table);
+  HANDLE kept = nullptr;
+  const bool ok = process && DuplicateHandle(GetCurrentProcess(), object.section, process, &kept, 0, FALSE,
+                                             DUPLICATE_SAME_ACCESS);
+  int kr = ok ? kResourceShortage : kFailure;
+  if (ok) {
+    shm::Hold hold(g_table->lock);
+    for (uint32_t i = 0; i < kMaxGiven; ++i) {
+      Given& g = g_table->given[i];
+      proc::Info info;
+      if (g.pid && proc::info_of(g.pid, &info)) continue;
+      if (g.pid) DuplicateHandle(process, g.section, nullptr, nullptr, 0, FALSE, DUPLICATE_CLOSE_SOURCE);
+      uint64_t at = (std::max(g_table->next_given, space::kGivenLo) + align - 1) & ~(align - 1);
+      if (at + size > space::kGivenHi) at = space::kGivenLo;
+      g_table->next_given = at + size;
+      g = {pid, kept, at, size, object.offset, object.length, object.id, static_cast<uint32_t>(prot), copy};
+      *address = at;
+      kr = kSuccess;
+      break;
+    }
+    if (kr) DuplicateHandle(process, kept, nullptr, nullptr, 0, FALSE, DUPLICATE_CLOSE_SOURCE);
+  }
+  if (process) CloseHandle(process);
+  return kr;
+}
+
 }  // namespace
 
 void init() {
   if (shm::root(g_table)) g_table->keeper = GetCurrentProcessId();
+  space::on_missing(take_given);
 }
 
 void* open_keeper() { return keeper(*g_table); }
@@ -210,13 +284,65 @@ int remap(uint64_t* address, uint64_t size, uint64_t mask, uint32_t flags, uint6
   return kSuccess;
 }
 
-int map_entry_remote(int, uint64_t, uint64_t*, uint64_t, uint64_t, uint32_t, uint64_t, bool, int) {
-  ILOG(kMissing, "ikernel: missing: mapping an entry in another task");
-  return kNotSupported;
+int map_entry_remote(int target_task, uint64_t index, uint64_t* address, uint64_t size, uint64_t mask, uint32_t flags,
+                     uint64_t offset, bool copy, int prot) {
+  const int32_t pid = ipc::pid_of_task(target_task);
+  if (pid < 0) return kInvalidArgument;
+  if (pid == proc::self_pid()) return map_entry(index, address, size, mask, flags, offset, copy, prot);
+  Entry e;
+  if (!lookup(index, &e)) return kInvalidArgument;
+  prot = prot & kExactProt ? prot & 7 : prot & 7 ? prot & 7 : 3;
+  const uint64_t within = offset & (vm::kPage - 1), start = offset - within;
+  if (!size) size = e.size - std::min(e.size, start);
+  size = vm::round_up(size + within);
+  if (!size || start > e.size || size > e.size - start) return kInvalidArgument;
+  space::Object object{nullptr, e.offset + start, e.length, e.object};
+  const HANDLE process = keeper(*g_table);
+  const bool ok = process && DuplicateHandle(process, e.section, GetCurrentProcess(), &object.section, 0, TRUE,
+                                             DUPLICATE_SAME_ACCESS);
+  if (process) CloseHandle(process);
+  if (!ok) return kFailure;
+  const int kr = give(pid, object, size, mask, prot, copy, address);
+  CloseHandle(object.section);
+  if (!kr && (flags & kReturnDataAddress)) *address += within;
+  return kr;
 }
-int remap_remote(int, uint64_t*, uint64_t, uint64_t, uint32_t, uint64_t, bool, int*, int*, bool) {
-  ILOG(kMissing, "ikernel: missing: remapping memory of another task");
-  return kNotSupported;
+
+int remap_remote(int target_task, uint64_t* address, uint64_t size, uint64_t mask, uint32_t flags, uint64_t from, bool copy,
+                 int* prot, int* max, bool prot_given) {
+  const int32_t pid = ipc::pid_of_task(target_task);
+  if (pid < 0) return kInvalidArgument;
+  if (pid == proc::self_pid()) return remap(address, size, mask, flags, from, copy, prot, max, prot_given);
+  if (!size) return kInvalidArgument;
+  const uint64_t within = from & (vm::kPage - 1);
+  from -= within;
+  size = vm::round_up(size + within);
+  Region source;
+  if (!vm::range_in_guest(from, size) || !region(from, &source) || source.lo > from) return kInvalidAddress;
+  const int to_prot = prot_given ? *prot : source.prot;
+  space::Object object{};
+  if (copy) {
+    std::vector<uint8_t> bytes(size);
+    if (!space::copy_in(bytes.data(), from, size)) return kInvalidAddress;
+    if (!space::create_object(size, &object)) return kResourceShortage;
+    void* const view = MapViewOfFile(object.section, FILE_MAP_WRITE, 0, 0, size);
+    if (view) memcpy(view, bytes.data(), size), UnmapViewOfFile(view);
+    if (!view) {
+      CloseHandle(object.section);
+      return kResourceShortage;
+    }
+  } else if (!space::share(from, size, &object)) {
+    return kInvalidAddress;
+  }
+  const int kr = give(pid, object, size, mask, to_prot, false, address);
+  CloseHandle(object.section);
+  if (kr) return kr;
+  if (!prot_given) {
+    *prot = source.prot;
+    *max = 7;
+  }
+  if (flags & kReturnDataAddress) *address += within;
+  return kSuccess;
 }
 
 int vm_copy(uint64_t from, uint64_t size, uint64_t to) {

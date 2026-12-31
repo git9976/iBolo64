@@ -11,6 +11,7 @@
 #include <cstring>
 
 #include "vm/guest_space.h"
+#include "xnu/identity.h"
 
 namespace idw::ikernel::commpage {
 namespace {
@@ -75,7 +76,7 @@ bool install() {
     for (uint32_t at : {0x034u, 0x035u, 0x036u}) put<uint8_t>(p, at, static_cast<uint8_t>(cpus));
     put<uint8_t>(p, 0x037, 14);  // kernel page shift
     put<uint64_t>(p, 0x038, memory_size());
-    put<uint32_t>(p, 0x080, kCpuFamily);
+    put<uint32_t>(p, 0x080, idroid::identity::mac() ? kCpuFamilyOfMac : kCpuFamily);
     if (address == kAddress) {
       // Offsets 0x88 to 0x98 stay zero: the guest asks for the time with a trap.
       FILETIME now;

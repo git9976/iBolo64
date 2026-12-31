@@ -45,3 +45,25 @@ index 7e116da..86a8d90 100644
  	}
  
  	// The persona manifest restore leaves for usermanagerd: version 1, no users yet (it
+diff --git a/macos.go b/macos.go
+--- a/macos.go
++++ b/macos.go
+@@ -932,16 +932,8 @@
+ 		}
+ 		return err
+ 	}
+-	dir, err := os.Open(filepath.Dir(path))
+-	if err != nil {
+-		return err
+-	}
+-	syncErr := dir.Sync()
+-	closeErr := dir.Close()
+-	if syncErr != nil {
+-		return syncErr
+-	}
+-	return closeErr
++	// Windows has no sync of a directory: NTFS keeps a removal in its own log.
++	return nil
+ }
+ 
+ // applyMacLaunchdPruning prunes System launchd jobs, removes legacy desktop backdrop

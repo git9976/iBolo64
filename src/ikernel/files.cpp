@@ -21,6 +21,8 @@
 #include "base/log.h"
 #include "base/world.h"
 #include "ikernel/attributes.h"
+#include "ikernel/disk_images.h"
+#include "ikernel/tty.h"
 #include "ikernel/file_events.h"
 #include "ikernel/file_info.h"
 #include "ikernel/file_locks.h"
@@ -104,7 +106,7 @@ int resolve(const Place& place, path::Resolved* out) {
 // The volumes that are mounted read-only stay as they were unpacked.
 int check_writable(const path::Resolved& r) {
   constexpr uint32_t kReadOnly = 1;
-  return path::sealed() && (volumes::of(r.guest).flags & kReadOnly) ? kErofs : 0;
+  return path::sealed() && (volumes::of(r.guest).flags & kReadOnly) ? kErofs : 0;  // not "/" with SIP off
 }
 int resolve_to_change(const Place& place, path::Resolved* out) {
   const int error = resolve(place, out);
@@ -139,6 +141,9 @@ constexpr struct {
 };
 std::optional<DeviceName> device_of(const std::string& guest) {
   if (guest.compare(0, 5, "/dev/")) return {};
+  if (tty::Node node; tty::node(guest, &node))
+    return DeviceName{guest, Device::kTerminal, static_cast<int32_t>(node.number), 0x500 + (node.number >> 24) * 64 + (node.number & 0xFF),
+                      static_cast<uint16_t>(kModeCharacter | node.permissions)};
   for (const auto& d : kDevices)
     if (guest == d.path)
       return DeviceName{guest, d.device, d.number, 300 + static_cast<uint64_t>(&d - kDevices),
@@ -160,10 +165,12 @@ FileInfo device_info(const DeviceName& device) {
   info.inode = device.inode;
   info.mode = device.mode;
   if (device.device == Device::kDisk) info.gid = kOperator;
+  if (tty::Node node; device.device == Device::kTerminal && tty::node(device.path, &node)) info.uid = node.uid, info.gid = node.gid;
   return info;
 }
 
 int open_device(const DeviceName& device, uint32_t flags, FileRef* out) {
+  if (device.device == Device::kTerminal) return tty::open(device.path, flags, out);
   auto file = std::make_shared<File>();
   if (device.device == Device::kDisk) {
     // What a disk itself holds is an image beside the root. (The files on it are the host's.)
@@ -208,6 +215,7 @@ int open_object(const path::Resolved& r, uint32_t flags, uint32_t mode_bits, Fil
   const uint32_t mode = flags & kAccessMode;
   if (mode == kAccessMode) return kEinval;
   if (const auto device = device_of(r.guest)) return open_device(*device, flags, out);
+  if (!mode) disk_images::opening(r);
   auto file = std::make_shared<File>();
   file->flags = flags & kStatusFlags;
 
@@ -534,11 +542,13 @@ int give_statfs(const std::string& guest, uint64_t to) {
   return space::copy_out(to, data, sizeof data) ? 0 : kEfault;
 }
 Result list_volumes(uint64_t to, uint64_t size) {
-  if (!to) return {0, volumes::kCount};
+  int mounted;
+  const volumes::Volume* all = volumes::table(&mounted);
+  if (!to) return {0, static_cast<uint64_t>(mounted)};
   if (static_cast<int64_t>(size) < 0) return {kEinval};
-  const uint64_t count = std::min<uint64_t>(size / volumes::kStatfsSize, volumes::kCount);
+  const uint64_t count = std::min<uint64_t>(size / volumes::kStatfsSize, mounted);
   for (uint64_t i = 0; i < count; ++i)
-    if (const int error = give_statfs(volumes::kVolumes[i].on, to + i * volumes::kStatfsSize)) return {error};
+    if (const int error = give_statfs(all[i].on, to + i * volumes::kStatfsSize)) return {error};
   return {0, count};
 }
 
@@ -837,7 +847,9 @@ int move_host(const std::wstring& from, const std::wstring& to, bool replace) {
 
 int rename_file(Place from, Place to, uint32_t flags) {
   constexpr uint32_t kSwap = 2, kExclude = 4;
-  if (flags & ~(kSwap | kExclude | 0x10 /* RENAME_NOFOLLOW_ANY */)) return kEinval;
+  // Also RENAME_SECLUDE (0x1), RENAME_NOFOLLOW_ANY (0x10) and RENAME_RESOLVE_BENEATH (0x20),
+  // which ask for nothing more here.
+  if (flags & ~(kSwap | kExclude | 0x31)) return kEinval;
   from.follow = to.follow = false;
   path::Resolved a, b;
   if (const int error = resolve_to_change(from, &a)) return error;
@@ -1308,12 +1320,12 @@ Result device_control(uint64_t fd, uint32_t request, uint64_t argument) {
       }
       return {space::copy_out(argument, &ready, sizeof ready) ? 0 : kEfault};
     }
-    case 0x4004667A: {  // FIODTYPE: nothing is a terminal, not even launchd's console
+    case 0x4004667A: {  // FIODTYPE: no terminal, not even launchd's console
       if (file->kind != Kind::kDevice) return {kEnotty};
       const int32_t type = 0;
       return {space::copy_out(argument, &type, sizeof type) ? 0 : kEfault};
     }
-    case 0x40487413:  // TIOCGETA: no terminals yet
+    case 0x40487413:  // TIOCGETA: not a terminal (those are channels: ikernel/tty.h)
     case 0x40087468:  // TIOCGWINSZ
       return {kEnotty};
     default:
@@ -1448,6 +1460,14 @@ void clear_shared_memory() {
 }
 }  // namespace
 
+bool path_of(uint64_t fd, std::string* guest) {
+  const FileRef file = file_of(fd);
+  path::Resolved now;
+  if (!file || resolve_open(*file, &now)) return false;
+  *guest = now.guest;
+  return true;
+}
+
 int set_attribute(uint64_t fd, const std::string& name, const std::string& value) {
   return on_open(fd, [&](const path::Resolved& r) { return write_attribute(r, name, value.data(), value.size(), 0); }).error;
 }
@@ -1578,6 +1598,11 @@ bool call(int number, const uint64_t* a, Result* result) {
       return done({file ? give_statfs(file->guest_path, a[1]) : kEbadf});
     }
     case B_getfsstat64: return done(list_volumes(a[0], a[1]));
+    case B_unmount: {  // the eject of a disk image
+      std::string on;
+      if (const int error = copy_string(a[0], &on)) return done({error});
+      return done({disk_images::detach(on)});
+    }
     case B_fsgetpath: case B_fsgetpath_ext: return done(path_of_id(a[0], a[1], a[2], a[3]));
     case B_pathconf: case B_fpathconf: return done(path_limit(w1));
 
@@ -1602,7 +1627,8 @@ bool call(int number, const uint64_t* a, Result* result) {
     case B_unlinkat: {
       Place place = place_at(a[0], a[1]);
       place.follow = false;
-      return done({remove_name(place, w2 & kAtRemoveDirectory)});
+      // 0x100, AT_REMOVEDIR_DATALESS: a directory's too, which is how a Mac's rm removes one.
+      return done({remove_name(place, w2 & (kAtRemoveDirectory | 0x100))});
     }
     case B_mkdir: return done({make_directory({a[0], kCurrentDirectory, false}, w1)});
     case B_mkdir_extended: return done({make_directory({a[0], kCurrentDirectory, false}, w3)});

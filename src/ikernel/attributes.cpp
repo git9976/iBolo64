@@ -137,7 +137,11 @@ void pack_volume(Packer& p, uint32_t set, const volumes::Volume& volume) {
       case 0x80: p.put32(1 << 20); break;
       case 0x100: case 0x200: case 0x400: case 0x800: p.put32(0); break;
       case 0x1000: p.put_text(volume.on); break;
-      case 0x2000: p.put_text(volume.role == 0x0140 ? "Hardware" : volume.role == 1 ? "System" : "Data"); break;
+      case 0x2000:
+        // A disk image has its own name, the last part of where it is mounted.
+        if (volumes::is_image(volume.on)) p.put_text(std::strrchr(volume.on, '/') + 1);
+        else p.put_text(volume.role == 0x0140 ? "Hardware" : volume.role == 1 ? "System" : "Data");
+        break;
       case 0x4000: p.put32(volume.flags); break;
       case 0x8000: p.put_text(volume.from); break;
       case 0x10000: p.put64(0); break;

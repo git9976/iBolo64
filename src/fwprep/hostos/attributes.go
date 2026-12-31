@@ -55,6 +55,36 @@ func SetMode(h windows.Handle, mode fs.FileMode, dir bool) error {
 	return SetAttribute(h, ModeAttribute, bits)
 }
 
+// storedMode is what SetMode left on a file, if anything.
+func storedMode(host string) (fs.FileMode, bool) {
+	w, err := windows.UTF16PtrFromString(host)
+	if err != nil {
+		return 0, false
+	}
+	h, err := windows.CreateFile(w, windows.FILE_READ_EA,
+		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil,
+		windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
+	if err != nil {
+		return 0, false
+	}
+	defer windows.CloseHandle(h)
+	bits, err := Attribute(h, ModeAttribute)
+	if err != nil {
+		return 0, false
+	}
+	mode := fs.FileMode(bits & 0o777)
+	if bits&0o4000 != 0 {
+		mode |= fs.ModeSetuid
+	}
+	if bits&0o2000 != 0 {
+		mode |= fs.ModeSetgid
+	}
+	if bits&0o1000 != 0 {
+		mode |= fs.ModeSticky
+	}
+	return mode, true
+}
+
 func SetAttribute(h windows.Handle, name string, value uint32) error {
 	// FILE_FULL_EA_INFORMATION
 	b := make([]byte, 8, 8+len(name)+1+4)

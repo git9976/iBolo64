@@ -11,6 +11,7 @@ inline constexpr uint64_t kReadOnlyAddress = 0xFFFFF4000ull;
 inline constexpr uint64_t kFrequency = 24000000;  // mach_absolute_time() ticks per second
 inline constexpr uint32_t kTimebaseNumer = 125, kTimebaseDenom = 3;
 inline constexpr uint32_t kCpuFamily = 0xDA33D83D;  // A15
+inline constexpr uint32_t kCpuFamilyOfMac = 0x1B588BB3;  // M1, as in iDroid
 
 // Maps and fills both pages. False when the memory cannot be had.
 bool install();

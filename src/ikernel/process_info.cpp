@@ -18,6 +18,7 @@
 #include "ikernel/channels.h"
 #include "ikernel/file_table.h"
 #include "ikernel/path.h"
+#include "ikernel/tty.h"
 #include "vm/guest_space.h"
 #include "xnu/proc.h"
 
@@ -69,6 +70,11 @@ void bsd_info(const Target& t, uint8_t* b) {
   copy_name(b + 48, t.name, 16);
   copy_name(b + 64, t.name, 32);
   put(b + 100, proc::group_of_pid(t.pid));
+  uint32_t terminal = ~0u;  // NODEV
+  int32_t front = 0;
+  if (tty::controlling(proc::session_of_pid(t.pid), &terminal, &front)) b[0] |= 0x80;  // PROC_FLAG_CONTROLT
+  put(b + 108, terminal);
+  put(b + 112, front);
   const int64_t started = proc::start_time_of_pid(t.pid);
   put(b + 120, started / 1000000);
   put(b + 128, started % 1000000);

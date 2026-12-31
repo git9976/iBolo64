@@ -107,6 +107,14 @@ void set_options(uint32_t id, const Options& options);
 void state(uint32_t id, idroid::fd_events::State* out);
 void watch(uint32_t id);  // this process wants to hear of changes
 
+// ---- terminals (ikernel/tty.h) ----
+
+// A pair's ends become a terminal's. `terminal` is not 0.
+void set_terminal(uint32_t id, uint32_t terminal, bool master);
+uint32_t terminal_of(uint32_t id, bool* master);  // 0: of none
+uint32_t peer_of_end(uint32_t id);               // 0: it has none
+void send_end_of_file(uint32_t id);              // the peer reads nothing, once
+
 // ---- lines, for the session's host ----
 
 enum class Host { kNetwork, kCamera, kCount };

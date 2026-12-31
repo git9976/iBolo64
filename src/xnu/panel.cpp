@@ -15,7 +15,7 @@
 namespace idroid::panel {
 namespace {
 
-constexpr uint32_t kMaxPixels = 3000 * 1400, kEvents = 256;
+constexpr uint32_t kMaxPixels = 3840 * 2160, kEvents = 256;  // the largest screen of a Mac
 
 struct Shared {
   shm::Lock lock;  // of the picture
@@ -26,6 +26,11 @@ struct Shared {
   std::atomic<uint64_t> sent_at;
   Event events[kEvents];
   uint32_t pixels[kMaxPixels];
+  shm::Lock cursor;
+  std::atomic<uint32_t> cursor_version;
+  uint32_t cursor_width, cursor_height, cursor_visible;
+  int32_t cursor_x, cursor_y, cursor_shown_width, cursor_shown_height;
+  uint32_t cursor_pixels[kCursorSide * kCursorSide];
 };
 Shared* g_shared;
 
@@ -118,6 +123,44 @@ bool copy(Frame* out) {
 }
 
 uint64_t idle_time() { return GetTickCount64() - g_shared->sent_at.load(); }
+
+void cursor_image(uint32_t width, uint32_t height, const uint8_t* rgba) {
+  if (!width || !height || width > kCursorSide || height > kCursorSide) return;
+  shm::Hold hold(g_shared->cursor);
+  const size_t bytes = size_t{width} * height * 4;
+  if (width == g_shared->cursor_width && height == g_shared->cursor_height && !memcmp(g_shared->cursor_pixels, rgba, bytes)) return;
+  g_shared->cursor_width = width;
+  g_shared->cursor_height = height;
+  memcpy(g_shared->cursor_pixels, rgba, bytes);
+  g_shared->cursor_version.fetch_add(1);
+}
+
+void cursor_at(int32_t x, int32_t y, uint32_t width, uint32_t height, bool visible) {
+  shm::Hold hold(g_shared->cursor);
+  if (visible) {
+    g_shared->cursor_x = x;
+    g_shared->cursor_y = y;
+    g_shared->cursor_shown_width = static_cast<int32_t>(width);
+    g_shared->cursor_shown_height = static_cast<int32_t>(height);
+  }
+  if (g_shared->cursor_visible != static_cast<uint32_t>(visible)) {
+    g_shared->cursor_visible = visible;
+    g_shared->cursor_version.fetch_add(1);
+  }
+}
+
+void cursor(Cursor* out, uint32_t have) {
+  shm::Hold hold(g_shared->cursor);
+  out->version = g_shared->cursor_version.load();
+  out->visible = g_shared->cursor_visible != 0;
+  out->width = g_shared->cursor_width;
+  out->height = g_shared->cursor_height;
+  out->x = g_shared->cursor_x;
+  out->y = g_shared->cursor_y;
+  out->shown_width = g_shared->cursor_shown_width;
+  out->shown_height = g_shared->cursor_shown_height;
+  if (out->version != have) out->pixels.assign(g_shared->cursor_pixels, g_shared->cursor_pixels + size_t{out->width} * out->height);
+}
 
 void send(const Event& event) {
   g_shared->sent_at = GetTickCount64();

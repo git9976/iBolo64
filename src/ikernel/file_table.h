@@ -22,7 +22,7 @@ namespace idw::ikernel::files {
 
 // kPipe: a pipe of the host's, at a standard descriptor. The guest's own are channels.
 enum class Kind : uint8_t { kFile, kDirectory, kPipe, kDevice, kQueue, kChannel, kSemaphore, kNetworkPaths };
-enum class Device : uint8_t { kNone, kNull, kZero, kRandom, kConsole, kDisk, kFileEvents };
+enum class Device : uint8_t { kNone, kNull, kZero, kRandom, kConsole, kDisk, kFileEvents, kTerminal };
 
 struct DirectoryEntry {
   std::string name;

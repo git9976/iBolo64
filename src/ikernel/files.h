@@ -18,6 +18,8 @@ void init();
 void print_messages();  // from now on, what the program writes to its standard error is in the log
 // An extended attribute of an open file. 0 or a Darwin errno.
 int set_attribute(uint64_t fd, const std::string& name, const std::string& value);
+// The guest path of the file or directory a descriptor has open. False without one.
+bool path_of(uint64_t fd, std::string* guest);
 
 // Runs a file system call. False when `number` is none of them.
 bool call(int number, const uint64_t* a, Result* result);

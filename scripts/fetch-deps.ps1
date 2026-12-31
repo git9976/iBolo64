@@ -49,6 +49,9 @@ $parts = [ordered]@{
   'reims-graphics.bundle' = 'assets/gpu/reims-graphics.bundle'
   'idroid-installd' = 'assets/daemons/idroid-installd'
   'ISP.mediacapture' = 'assets/camera/ISP.mediacapture'
+  # For macOS, from iDroid's package.
+  'reims-graphics-mac.bundle' = 'assets/gpu-mac/reims-graphics.bundle'
+  'daemons-mac' = 'assets/daemons-mac'
 }
 $inno = @{ Url = 'https://github.com/jrsoftware/issrc/releases/download/is-7_1_1/innosetup-7.1.1-x64.exe'
   Hash = '8a5a6711c3766a6e5fb74f280ba0e3551e719ce94538d901fdbd1f8f9920b3f0' }
@@ -123,9 +126,9 @@ foreach ($a in $todo) {
 foreach ($name in $todoParts) {
   $new = Join-Path $work 'parts'
   New-Item -ItemType Directory -Force $new | Out-Null
-  & $tar -xf (Join-Path $downloads (Get-Leaf $apk.Url)) -C $new --strip-components 2 $parts[$name]
+  & $tar -xf (Join-Path $downloads (Get-Leaf $apk.Url)) -C $new --strip-components ($parts[$name].Split('/').Count - 1) $parts[$name]
   if ($LASTEXITCODE) { throw "no $name in $($apk.Url)" }
-  Move-Into (Join-Path $new $name) $name
+  Move-Into (Join-Path $new $parts[$name].Split('/')[-1]) $name
   Set-Ready $name $apk.Hash
 }
 if ($todoInno) {

@@ -5,7 +5,7 @@
 namespace idw::shared_arena {
 namespace {
 
-constexpr uint64_t kBase = 0x2800000000ull;  // above the guest's range and xnu/shm
+constexpr uint64_t kBase = 0x4000000000ull;  // above the guest's range and xnu/shm
 constexpr size_t kHeaderSize = 64;
 constexpr DWORD kOwnerCheckMs = 100;
 

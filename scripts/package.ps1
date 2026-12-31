@@ -27,7 +27,7 @@ foreach ($name in 'ibolo64.exe', 'ikernel.exe') { Copy-Part "_build\main\$name" 
 foreach ($name in 'ikernel-gpu.dll', 'reims_vgpu_c.dll', 'reims-vgpu-compile.exe') { Copy-Part "_build\main\$name" "bin\$name" 'scripts/build-graphics.ps1' }
 Copy-Part '_build\register\ibolo64-register.dylib' 'bin\ibolo64-register.dylib' 'scripts/build-register.ps1'
 Copy-Part '_build\fwprep\fwprep.exe' 'bin\fwprep.exe' 'scripts/build-fwprep.ps1'
-foreach ($name in 'ISP.mediacapture', 'idroid-installd', 'reims-graphics.bundle') { Copy-Part "_deps\$name" "bin\$name" 'README.md' }
+foreach ($name in 'ISP.mediacapture', 'idroid-installd', 'reims-graphics.bundle', 'reims-graphics-mac.bundle', 'daemons-mac') { Copy-Part "_deps\$name" "bin\$name" 'README.md' }
 Copy-Part '_build\licenses' 'licenses' 'scripts/collect-licenses.ps1'
 New-Item -ItemType Directory "$new\docs" | Out-Null
 foreach ($name in 'README.md', 'docs\README.ja.md', 'docs\README.ko.md', 'docs\README.zh-Hans.md', 'docs\README.zh-Hant.md') { Copy-Part $name $name 'README.md' }

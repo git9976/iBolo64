@@ -233,7 +233,7 @@ struct GuestCpu::Impl::Callbacks final : A64::UserCallbacks {
     if (op == A64::InstructionCacheOperation::InvalidateByVAToPoU)
       GuestCpu::invalidate_all(guest_space::untagged(address) & ~uint64_t{63}, 64);
     else
-      GuestCpu::invalidate_all(guest_space::kLo, guest_space::kHi - guest_space::kLo);
+      GuestCpu::invalidate_all(guest_space::kLo, guest_space::g_hi - guest_space::kLo);
   }
 
   void AddTicks(uint64_t) override {}

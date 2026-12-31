@@ -51,6 +51,8 @@ add_executable(ikernel
   src/ikernel/fd_events.cpp
   src/ikernel/file_info.cpp
   src/ikernel/file_table.cpp
+  src/ikernel/disk_images.cpp
+  src/ikernel/tty.cpp
   src/ikernel/files.cpp
   src/ikernel/identity.cpp
   src/ikernel/futex.cpp
@@ -61,6 +63,8 @@ add_executable(ikernel
   src/ikernel/path.cpp
   src/ikernel/parcels.cpp
   src/ikernel/pasteboard.cpp
+  src/ikernel/mac_helper.cpp
+  src/ikernel/mac_pasteboard.cpp
   src/ikernel/policy.cpp
   src/ikernel/poll.cpp
   src/ikernel/process.cpp
@@ -175,6 +179,9 @@ function(add_guest name)
     VERBATIM)
   add_custom_target(guest_${name} ALL DEPENDS "${base}")
 endfunction()
+add_executable(line_discipline_test tests/line_discipline.cpp)
+target_include_directories(line_discipline_test PRIVATE src)
+add_test(NAME line_discipline COMMAND line_discipline_test)
 function(add_guest_test name)
   add_guest(${name})
   file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/root/${name}/dev")
