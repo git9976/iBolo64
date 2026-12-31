@@ -64,6 +64,7 @@ iBolo64 基于 iDroid 开发，可在 x64 Windows 电脑上运行 iOS，无需�
 | 声音 | 开启 | 立即 |
 | 内存上限（4 到 16 GB） | 6 GB | 下次启动 |
 | 刷新率（60、90 或 120 Hz） | 60 Hz | 下次启动 |
+| 显卡加速 | 开启 | 下次启动 |
 | iOS 语言 | — | 下次启动 |
 | 序列号 | 内置序列号 | 下次启动 |
 | 系统存放位置 | 用户目录下的 `iBolo64\instances` | 立即 |
@@ -113,6 +114,7 @@ ibolo64 microphone on               # 麦克风
 ibolo64 sound on                    # 声音
 ibolo64 memory 8                    # 内存上限（GB）
 ibolo64 refresh 120                 # 刷新率（Hz）
+ibolo64 graphics off                # 显卡加速，on 为开启
 ibolo64 language zh-Hans            # iOS 语言
 ibolo64 serial 新序列号             # 序列号
 ibolo64 folder D:\iOS               # 系统存放位置

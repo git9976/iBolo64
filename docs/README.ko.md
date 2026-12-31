@@ -64,6 +64,7 @@ iOS 창에서 사용합니다.
 | 소리 | 켬 | 즉시 |
 | 메모리 한도(4~16GB) | 6GB | 다음 시작 시 |
 | 주사율(60, 90 또는 120Hz) | 60Hz | 다음 시작 시 |
+| 그래픽 가속 | 켬 | 다음 시작 시 |
 | iOS 언어 | — | 다음 시작 시 |
 | 일련 번호 | 내장 번호 | 다음 시작 시 |
 | 시스템 저장 위치 | 사용자 폴더의 `iBolo64\instances` | 즉시 |
@@ -113,6 +114,7 @@ ibolo64 microphone on               # 마이크
 ibolo64 sound on                    # 소리
 ibolo64 memory 8                    # 메모리 한도(GB)
 ibolo64 refresh 120                 # 주사율(Hz)
+ibolo64 graphics off                # 그래픽 가속, on은 켬
 ibolo64 language ko                 # iOS 언어
 ibolo64 serial NUMBER               # 일련 번호
 ibolo64 folder D:\iOS               # 시스템 저장 위치

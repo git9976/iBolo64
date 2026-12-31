@@ -64,6 +64,7 @@ iOS のウィンドウでの操作：
 | サウンド | オン | すぐに |
 | メモリ上限（4～16 GB） | 6 GB | 次回の起動時 |
 | リフレッシュレート（60、90、120 Hz） | 60 Hz | 次回の起動時 |
+| グラフィック高速化 | オン | 次回の起動時 |
 | iOS の言語 | — | 次回の起動時 |
 | シリアル番号 | 内蔵の番号 | 次回の起動時 |
 | システムの保存場所 | ユーザーフォルダーの `iBolo64\instances` | すぐに |
@@ -113,6 +114,7 @@ ibolo64 microphone on               # マイク
 ibolo64 sound on                    # サウンド
 ibolo64 memory 8                    # メモリ上限（GB）
 ibolo64 refresh 120                 # リフレッシュレート（Hz）
+ibolo64 graphics off                # グラフィック高速化、on でオン
 ibolo64 language ja                 # iOS の言語
 ibolo64 serial NUMBER               # シリアル番号
 ibolo64 folder D:\iOS               # システムの保存場所

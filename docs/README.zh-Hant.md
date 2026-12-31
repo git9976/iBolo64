@@ -64,6 +64,7 @@ iBolo64 以 iDroid 為基礎開發，可在 x64 Windows 電腦上執行 iOS，�
 | 聲音 | 開啟 | 立即 |
 | 記憶體上限（4 到 16 GB） | 6 GB | 下次啟動 |
 | 更新頻率（60、90 或 120 Hz） | 60 Hz | 下次啟動 |
+| 顯示卡加速 | 開啟 | 下次啟動 |
 | iOS 語言 | — | 下次啟動 |
 | 序號 | 內建序號 | 下次啟動 |
 | 系統存放位置 | 使用者資料夾下的 `iBolo64\instances` | 立即 |
@@ -113,6 +114,7 @@ ibolo64 microphone on               # 麥克風
 ibolo64 sound on                    # 聲音
 ibolo64 memory 8                    # 記憶體上限（GB）
 ibolo64 refresh 120                 # 更新頻率（Hz）
+ibolo64 graphics off                # 顯示卡加速，on 為開啟
 ibolo64 language zh-Hant            # iOS 語言
 ibolo64 serial 新序號               # 序號
 ibolo64 folder D:\iOS               # 系統存放位置

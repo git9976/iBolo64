@@ -64,6 +64,7 @@ These settings can be changed in the control window or from the [command line](#
 | Sound | On | At once |
 | Memory limit (4 to 16 GB) | 6 GB | Next start |
 | Refresh rate (60, 90 or 120 Hz) | 60 Hz | Next start |
+| Graphics acceleration | On | Next start |
 | Language of iOS | — | Next start |
 | Serial number | Built-in | Next start |
 | Storage location of systems | `iBolo64\instances` in your user folder | At once |
@@ -113,6 +114,7 @@ ibolo64 microphone on               # microphone
 ibolo64 sound on                    # sound
 ibolo64 memory 8                    # memory limit in GB
 ibolo64 refresh 120                 # refresh rate in Hz
+ibolo64 graphics off                # graphics acceleration; on turns it on
 ibolo64 language en                 # language of iOS
 ibolo64 serial NUMBER               # serial number
 ibolo64 folder D:\iOS               # storage location of systems
