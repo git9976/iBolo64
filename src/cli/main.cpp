@@ -20,8 +20,11 @@
 #include "base/refresh_choice.h"
 #include "base/serial_choice.h"
 #include "base/sound_choice.h"
+#include "cli/apps.h"
 #include "cli/keys.h"
+#include "cli/messages.h"
 #include "cli/png.h"
+#include "cli/print.h"
 #include "cli/session.h"
 #include "cli/settings.h"
 #include "cli/share.h"
@@ -36,6 +39,9 @@ using idw::quoted;
 using idw::Session;
 using idw::to_utf8;
 using idw::to_wide;
+using idw::cli::fail;
+using idw::cli::say;
+using idw::cli::write;
 
 constexpr char kUsage[] =
     "usage: ibolo64 [--system NAME | --root DIRECTORY] COMMAND...\n"
@@ -55,6 +61,9 @@ constexpr char kUsage[] =
     "  install [APP.ipa ...]     install apps, without a restart; while iOS is off they\n"
     "                            wait for the next start.\n"
     "                            Without a file: those that wait\n"
+    "  crash [ID]                which programs have crashed since the start of iOS, and where\n"
+    "  launch ID --log           open an app and print what it writes (print, NSLog, ...), until it ends or Ctrl+C.\n"
+    "                            One that runs already is closed first\n"
     "  memory [GB]               how much memory iOS believes to have, 4 to 16; from the next start on.\n"
     "                            Without a number: what is set. 6 as on the phone is what is tested most\n"
     "  refresh [60|90|120]       how many pictures a second iOS draws at most, from the next start on. More looks\n"
@@ -83,6 +92,9 @@ constexpr char kUsage[] =
     "\n"
     "  status                    whether it runs (exit code 1: no)\n"
     "  ps                        its processes: number, Windows process, program\n"
+    "  apps                      the apps: identifier, name, whose it is, whether it runs\n"
+    "  launch ID                 open an app, by its identifier: com.apple.Preferences\n"
+    "  close ID                  end it\n"
     "  shot FILE.png             save the screen\n"
     "  tap X Y [SECONDS]         touch, or hold for so long\n"
     "  swipe X0 Y0 X1 Y1 [SECONDS]\n"
@@ -94,23 +106,6 @@ constexpr char kUsage[] =
     "  clipboard                 print the text on it\n"
     "  wake                      press the side button if the screen is off\n"
     "  sleep SECONDS\n";
-
-// UTF-8 in files and pipes; a console shows every letter whatever its code page.
-void write(DWORD where, const std::string& text) {
-  const HANDLE to = GetStdHandle(where);
-  DWORD mode, done;
-  if (GetConsoleMode(to, &mode)) {
-    const std::wstring wide = to_wide(text);
-    WriteConsoleW(to, wide.data(), static_cast<DWORD>(wide.size()), &done, nullptr);
-  } else {
-    WriteFile(to, text.data(), static_cast<DWORD>(text.size()), &done, nullptr);
-  }
-}
-void say(const std::string& text) { write(STD_OUTPUT_HANDLE, text + "\n"); }
-int fail(const std::string& text, int code = 1) {
-  write(STD_ERROR_HANDLE, "ibolo64: " + text + "\n");
-  return code;
-}
 
 // ---- systems -------------------------------------------------------------------------------------
 
@@ -403,6 +398,7 @@ int stop_command(Session& session) {
 struct Action {
   std::vector<std::string> request;  // empty: only a pause
   fs::path picture;                  // of "shot"
+  std::string app;                   // of "launch" and "close"
   double pause = 0;
   bool prints = false, moves = false;
 };
@@ -440,13 +436,20 @@ std::vector<Action> parse(const std::vector<std::wstring>& words, std::string* w
     } else if (name == "home" || name == "switcher" || name == "wake") {
       a.request = {name};
       a.moves = true;
+    } else if (name == "apps") {
+      a.request = {name};
     } else if (name == "status" || name == "clipboard" || name == "ps") {
       a.request = {name};
       a.prints = true;
-    } else if (name != "shot" && name != "key" && name != "type" && name != "copy" && name != "sleep") {
+    } else if (name != "launch" && name != "close" && name != "shot" && name != "key" && name != "type" && name != "copy" &&
+               name != "sleep") {
       return refuse("no such command");
     } else if (i == words.size()) {
       return refuse("needs a value");
+    } else if (name == "launch" || name == "close") {
+      a.request = {name};
+      a.app = to_utf8(words[i++]);
+      a.moves = true;
     } else if (name == "shot") {
       a.request = {name};
       a.picture = words[i++];
@@ -508,6 +511,22 @@ bool shoot(Session& session, const fs::path& file, bool settle, std::string* wro
   return false;
 }
 
+// "apps" and what is done with one. False: `*wrong` says why.
+bool work_apps(Session& session, const Action& a, std::string* wrong) {
+  namespace apps = idw::apps;
+  const std::string& what = a.request[0];
+  if (what == "launch") return apps::launch(session, a.app, wrong);
+  apps::App app;
+  if (what == "close") return apps::find(session, a.app, &app, wrong) && apps::close(session, app, wrong);
+  std::vector<apps::App> all;
+  if (!apps::all(session, &all, wrong)) return false;
+  std::string out;
+  for (const apps::App& i : all)
+    out += i.id + "\t" + i.name + "\t" + (i.user ? "user" : "system") + "\t" + (i.runs ? "runs" : "-") + "\n";
+  write(STD_OUTPUT_HANDLE, out);
+  return true;
+}
+
 int perform(Session& session, const std::vector<Action>& actions) {
   bool moved = false;
   for (const Action& a : actions) {
@@ -517,6 +536,9 @@ int perform(Session& session, const std::vector<Action>& actions) {
     } else if (!a.picture.empty()) {
       if (!shoot(session, a.picture, moved, &answer)) return fail(answer);
       moved = false;
+    } else if (!a.app.empty() || a.request[0] == "apps") {
+      if (!work_apps(session, a, &answer)) return fail(answer);
+      moved |= a.moves;
     } else {
       if (!session.ask(a.request, &answer)) return fail(answer);
       moved |= a.moves;
@@ -626,6 +648,10 @@ int wmain(int argc, wchar_t** argv) {
     say(std::to_string(count) + " blocks in " + to_utf8(file));
     return 0;
   }
+
+  if (words[0] == L"crash") return idw::messages::crash(places, words);
+  if (words[0] == L"launch" && words.size() == 3 && words[2] == L"--log")
+    return idw::messages::listen(places, to_utf8(words[1]));
 
   const bool installs = words[0] == L"install", starts = words[0] == L"start", stops = words[0] == L"stop",
              restarts = words[0] == L"restart";

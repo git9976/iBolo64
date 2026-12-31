@@ -23,7 +23,7 @@ iBolo64 基于 iDroid 开发，可在 x64 Windows 电脑上运行 iOS，无需�
 
 - x64 处理器，64 位 Windows。目前仅在 Windows 11 上完成测试。
 - 支持 Vulkan 1.3 的 NVIDIA 显卡。其他显卡未经测试。
-- 16 GB 内存，固态硬盘（NTFS 格式）有 32 GB 可用空间。
+- 16 GB 内存（推荐 32 GB），固态硬盘（NTFS 格式）有 32 GB 可用空间。
 
 ### 安装步骤
 
@@ -97,6 +97,16 @@ ibolo64 help                        # 全部命令
 ```
 
 坐标取值为 0 到 1，以左上角为原点。`type` 仅支持美式键盘上的字符，输入中文请使用 `copy 文字 key cmd+v`。
+
+#### 应用和崩溃
+
+```powershell
+ibolo64 apps                        # 列出应用及其标识符
+ibolo64 launch com.example.app      # 启动应用
+ibolo64 launch com.example.app --log  # 启动并实时显示应用输出
+ibolo64 close com.example.app       # 关闭应用
+ibolo64 crash                       # 本次启动 iOS 以来的崩溃
+```
 
 #### 文件夹共享
 

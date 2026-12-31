@@ -8,6 +8,7 @@
 #include <psapi.h>
 
 #include <algorithm>
+#include <array>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -57,6 +58,37 @@ bool find(int32_t pid, Target* out) {
   out->path = proc::path_of_pid(out->pid);
   out->name = out->path.substr(out->path.rfind('/') + 1);
   return true;
+}
+
+// What LC_UUID of a program says; zero when there is none. iOS tells by it which program a message is of.
+std::array<uint8_t, 16> uuid_of(const std::string& program) {
+  constexpr uint32_t kMagic = 0xFEEDFACF, kUuid = 0x1B;
+  constexpr size_t kHeader = 32, kCountAt = 16;
+  std::array<uint8_t, 16> uuid{};
+  path::Resolved file;
+  if (path::resolve(program, true, &file)) return uuid;
+  const HANDLE handle = CreateFileW(file.host.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                    nullptr, OPEN_EXISTING, 0, nullptr);
+  if (handle == INVALID_HANDLE_VALUE) return uuid;
+  std::vector<uint8_t> head(32 * 1024);
+  DWORD size = 0;
+  ReadFile(handle, head.data(), static_cast<DWORD>(head.size()), &size, nullptr);
+  CloseHandle(handle);
+  const auto word = [&](size_t at) {
+    uint32_t value;
+    memcpy(&value, &head[at], sizeof value);
+    return value;
+  };
+  if (word(0) != kMagic) return uuid;
+  size_t at = kHeader;
+  for (uint32_t left = word(kCountAt); left && at + 8 + uuid.size() <= size; --left) {
+    if (word(at) == kUuid) {
+      memcpy(uuid.data(), &head[at + 8], uuid.size());
+      break;
+    }
+    at += word(at + 4);
+  }
+  return uuid;
 }
 
 void copy_name(uint8_t* to, const std::string& name, size_t room) { memcpy(to, name.data(), std::min(name.size(), room - 1)); }
@@ -190,6 +222,7 @@ Result one_process(int32_t pid, uint32_t flavor, uint64_t argument, uint64_t buf
     case 17: case 18: {  // unique ids, alone or after the BSD information
       uint8_t* const at = flavor == 18 ? b + kBsdInfo : b;
       if (flavor == 18) bsd_info(t, b);
+      put(at, uuid_of(t.path));
       put(at + 16, static_cast<uint64_t>(t.pid));
       put(at + 24, static_cast<uint64_t>(t.parent));
       put(at + 32, int32_t{1});

@@ -745,14 +745,25 @@ int open_packets(uint32_t flags, FileRef* out) {
   return 0;
 }
 
-int open_camera(uint32_t flags, FileRef* out) {
+namespace {
+int open_line(const char* program, channels::Host host, uint32_t room, uint32_t flags, FileRef* out) {
   constexpr int kEacces = 13;
   constexpr uint32_t kReadWrite = 2;
   uint32_t id;
-  if (strcmp(idroid::g_exe_path, "/usr/libexec/cameracaptured") || (flags & 3) != kReadWrite) return kEacces;
-  if (const int error = channels::make_camera(&id)) return error;
+  if (strcmp(idroid::g_exe_path, program) || (flags & 3) != kReadWrite) return kEacces;
+  if (const int error = channels::make_line(host, room, &id)) return error;
   *out = file_for(id, kReadWrite);
   return 0;
+}
+}  // namespace
+
+int open_camera(uint32_t flags, FileRef* out) {
+  constexpr uint32_t kRoom = 5 << 20;  // two pictures
+  return open_line("/usr/libexec/cameracaptured", channels::Host::kCamera, kRoom, flags, out);
+}
+int open_requests(uint32_t flags, FileRef* out) {
+  constexpr uint32_t kRoom = 64 * 1024;
+  return open_line("/usr/libexec/idroid-installd", channels::Host::kHelper, kRoom, flags, out);
 }
 
 int open_silent(FileRef* out) {

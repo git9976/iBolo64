@@ -13,6 +13,7 @@
 
 #include "base/log.h"
 #include "base/world.h"
+#include "ikernel/app_output.h"
 #include "ikernel/channels.h"
 #include "ikernel/code_signature.h"
 #include "ikernel/commpage.h"
@@ -703,6 +704,7 @@ void enter(Process& process, Start* start) {
     request.environment.push_back("OS_ACTIVITY_DT_MODE=YES");
     files::print_messages();
   }
+  if (app_output::begin(name)) request.environment.push_back("OS_ACTIVITY_DT_MODE=YES");
   for (const char* const setting : idroid::gpu::environment())
     if (std::ranges::find(request.environment, setting) == request.environment.end()) request.environment.push_back(setting);
   // Core Animation's own beat.

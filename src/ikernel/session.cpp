@@ -22,6 +22,7 @@
 #include "ikernel/futex.h"
 #include "ikernel/identity.h"
 #include "ikernel/accounting.h"
+#include "ikernel/app_output.h"
 #include "ikernel/audio.h"
 #include "ikernel/channels.h"
 #include "ikernel/loader.h"
@@ -45,6 +46,7 @@
 #include "wrappers/camera_host.h"
 #include "wrappers/clipboard_host.h"
 #include "wrappers/control_host.h"
+#include "wrappers/helper_host.h"
 #include "wrappers/network_host.h"
 #include "wrappers/shared_folder_host.h"
 #include "wrappers/sound_host.h"
@@ -126,6 +128,7 @@ void set_up(int32_t first_pid, const idroid::gpu::Device* gpu = nullptr) {
   file_locks::init();
   idroid::panel::init();
   if (!audio::init()) logf("ikernel: no memory for the sound devices");
+  app_output::init();
 }
 
 // Ends every guest and writes what is kept for the next session. Whoever comes second waits.
@@ -278,6 +281,7 @@ int host(const wchar_t* root, const Process& options, const panel_window::Option
   if (*root) camera_host::start(root);
   if (*root) shared_folder_host::start();
   if (shows && *root) clipboard_host::start(panel_window::window());
+  helper_host::start();
   control_host::start();
   exec::Start* const start = exec::first_program(first, arguments);
   const uint32_t process = create_process(start);

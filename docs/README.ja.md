@@ -23,7 +23,7 @@ iBolo64 は iDroid をもとに開発された、x64 Windows PC で iOS を実�
 
 - x64 プロセッサと 64 ビット版 Windows。現在、動作を確認しているのは Windows 11 のみです。
 - Vulkan 1.3 に対応した NVIDIA の GPU。ほかの GPU ではテストしていません。
-- 16 GB のメモリと、SSD（NTFS 形式）に 32 GB の空き容量。
+- 16 GB のメモリ（32 GB を推奨）と、SSD（NTFS 形式）に 32 GB の空き容量。
 
 ### 手順
 
@@ -97,6 +97,16 @@ ibolo64 help                        # すべてのコマンド
 ```
 
 座標は左上を原点とし、0 から 1 の値で指定します。`type` で入力できるのは US キーボードの文字だけです。日本語などを入力するには `copy 文字列 key cmd+v` を使用してください。
+
+#### アプリとクラッシュ
+
+```powershell
+ibolo64 apps                        # アプリと識別子の一覧
+ibolo64 launch com.example.app      # アプリを起動
+ibolo64 launch com.example.app --log  # 起動して出力をリアルタイムで表示
+ibolo64 close com.example.app       # アプリを終了
+ibolo64 crash                       # iOS の起動後に発生したクラッシュ
+```
 
 #### フォルダーの共有
 

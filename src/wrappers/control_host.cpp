@@ -12,9 +12,11 @@
 
 #include "base/control_link.h"
 #include "base/log.h"
+#include "ikernel/app_output.h"
 #include "ikernel/pasteboard.h"
 #include "wrappers/camera_host.h"
 #include "wrappers/clipboard_host.h"
+#include "wrappers/helper_host.h"
 #include "wrappers/panel_window.h"
 #include "xnu/panel.h"
 #include "xnu/proc.h"
@@ -127,6 +129,14 @@ bool picture(std::string* out) {
   return true;
 }
 
+bool close_program(const std::string& path, std::string* out) {
+  bool any = false;
+  for (const idroid::proc::Work& p : idroid::proc::work())
+    if (p.path == path) any |= idroid::proc::end_for_memory(p.pid, true);
+  if (!any) *out = "it does not run";
+  return any;
+}
+
 bool perform(const Words& w, std::string* out) {
   const std::string& what = w[0];
   const HWND window = panel_window::window();
@@ -136,6 +146,13 @@ bool perform(const Words& w, std::string* out) {
   else if (what == "swipe" && w.size() == 6) swipe(number(w[1]), number(w[2]), number(w[3]), number(w[4]), milliseconds(w[5], 60000));
   else if (what == "button" && w.size() == 2) press_button(strtoul(w[1].c_str(), nullptr, 16));
   else if (what == "camera") camera_host::choice_changed();
+  else if (what == "apps") return helper_host::ask(w, out);
+  else if (what == "launch") {
+    if (!panel::powered()) press_button(kSideButton);
+    return helper_host::ask(w, out);
+  }
+  else if (what == "close" && w.size() == 2) return close_program(w[1], out);
+  else if (what == "listen") w.size() == 3 ? ikernel::app_output::expect(w[1], w[2]) : ikernel::app_output::forget();
   else if (what == "wake") { if (!panel::powered()) press_button(kSideButton); }
   else if (what == "keys") for (size_t i = 1; i < w.size(); ++i) press_keys(w[i]);
   else if (what == "clipboard") {

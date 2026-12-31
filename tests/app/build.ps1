@@ -3,8 +3,8 @@
 # Builds an unsigned app (main.m) into an IPA file, to try "ibolo64 install" with. The linker
 # learns which library has which symbol from stubs written here, instead of from an iOS SDK.
 #
-#   tests/app/build.ps1 [-Out FILE.ipa] [-Clang DIRECTORY] [-Version N]
-param([string]$Out, [string]$Clang, [int]$Version = 1)
+#   tests/app/build.ps1 [-Out FILE.ipa] [-Clang DIRECTORY] [-Version N] [-Crash]
+param([string]$Out, [string]$Clang, [int]$Version = 1, [switch]$Crash)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 if (-not $Out) { $Out = "$root\_build\app\Sample.ipa" }
@@ -29,14 +29,14 @@ exports:
 "@
 }
 $frameworks = '/System/Library/Frameworks'
-Write-Stub System /usr/lib/libSystem.B.dylib 'dyld_stub_binder, ___stack_chk_fail, ___stack_chk_guard'
+Write-Stub System /usr/lib/libSystem.B.dylib 'dyld_stub_binder, ___stack_chk_fail, ___stack_chk_guard, _printf, _abort'
 Write-Stub objc /usr/lib/libobjc.A.dylib '_objc_msgSend, _objc_alloc, _objc_alloc_init, _objc_retain, _objc_release, _objc_storeStrong, _objc_getProperty, _objc_setProperty_atomic, _objc_setProperty_nonatomic, _objc_retainAutoreleasedReturnValue, _objc_autoreleaseReturnValue, _objc_claimAutoreleasedReturnValue, __objc_empty_cache' 'NSObject'
 Write-Stub CoreFoundation "$frameworks/CoreFoundation.framework/CoreFoundation" '___CFConstantStringClassReference' 'NSDictionary'
-Write-Stub Foundation "$frameworks/Foundation.framework/Foundation" '' 'NSString, NSUserDefaults'
+Write-Stub Foundation "$frameworks/Foundation.framework/Foundation" '_NSLog' 'NSString, NSUserDefaults'
 Write-Stub Security "$frameworks/Security.framework/Security" '_SecItemAdd, _kSecClass, _kSecClassGenericPassword, _kSecAttrAccount, _kSecAttrService'
 Write-Stub UIKit "$frameworks/UIKit.framework/UIKit" '_UIApplicationMain' 'UIColor, UIScreen, UILabel, UIViewController, UIWindow, UIResponder'
 
-& "$bin\clang.exe" -no-canonical-prefixes '--target=arm64-apple-ios16.0' '-fobjc-runtime=ios-16.0' -O1 -Wno-objc-root-class -c "$PSScriptRoot\main.m" -o "$work\main.o"
+& "$bin\clang.exe" -no-canonical-prefixes '--target=arm64-apple-ios16.0' '-fobjc-runtime=ios-16.0' -O1 -Wno-objc-root-class $(if ($Crash) { '-DCRASH' }) -c "$PSScriptRoot\main.m" -o "$work\main.o"
 if ($LASTEXITCODE -ne 0) { throw 'clang failed' }
 $stubs = 'System', 'objc', 'CoreFoundation', 'Foundation', 'Security', 'UIKit' | ForEach-Object { "$work\$_.tbd" }
 & "$bin\ld.lld.exe" -flavor darwin -arch arm64 -platform_version ios '16.0' '16.0' -no_adhoc_codesign -headerpad 0x100 -o "$app\Sample" "$work\main.o" $stubs

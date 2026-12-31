@@ -20,6 +20,7 @@
 
 #include "base/log.h"
 #include "base/world.h"
+#include "ikernel/app_output.h"
 #include "ikernel/attributes.h"
 #include "ikernel/file_events.h"
 #include "ikernel/file_info.h"
@@ -205,6 +206,7 @@ int open_object(const path::Resolved& r, uint32_t flags, uint32_t mode_bits, Fil
   // The PC's one webcam is behind every lens.
   for (const char* lens : {"/dev/idroid-camera-stream", "/dev/idroid-camera-front-stream"})
     if (r.guest == lens) return sockets::open_camera(flags, out);
+  if (r.guest == "/dev/ibolo64-requests") return sockets::open_requests(flags, out);
   const uint32_t mode = flags & kAccessMode;
   if (mode == kAccessMode) return kEinval;
   if (const auto device = device_of(r.guest)) return open_device(*device, flags, out);
@@ -1308,12 +1310,20 @@ Result device_control(uint64_t fd, uint32_t request, uint64_t argument) {
       }
       return {space::copy_out(argument, &ready, sizeof ready) ? 0 : kEfault};
     }
-    case 0x4004667A: {  // FIODTYPE: nothing is a terminal, not even launchd's console
+    // Nothing is a terminal, not even launchd's console; but for one who listens to an app
+    // /dev/null is, so that printf() writes each line at once.
+    case 0x4004667A: {  // FIODTYPE
+      constexpr int32_t kTerminal = 3;
       if (file->kind != Kind::kDevice) return {kEnotty};
-      const int32_t type = 0;
+      const int32_t type = app_output::listened() && file->device == Device::kNull ? kTerminal : 0;
       return {space::copy_out(argument, &type, sizeof type) ? 0 : kEfault};
     }
-    case 0x40487413:  // TIOCGETA: no terminals yet
+    case 0x40487413:  // TIOCGETA
+      if (app_output::listened() && file->device == Device::kNull) {
+        const uint8_t settings[0x48] = {};
+        return {space::copy_out(argument, settings, sizeof settings) ? 0 : kEfault};
+      }
+      return {kEnotty};
     case 0x40087468:  // TIOCGWINSZ
       return {kEnotty};
     default:
@@ -1492,15 +1502,18 @@ bool call(int number, const uint64_t* a, Result* result) {
     case B_read: case B_read_nocancel: return done(transfer(a[0], a[1], a[2], false));
     case B_write: case B_write_nocancel:
       if (g_print_messages && a[0] == 2) print_message(a[1], a[2]);
+      app_output::write(a[0], a[1], a[2]);
       return done(transfer(a[0], a[1], a[2], true));
     case B_pread: case B_pread_nocancel: return done(transfer(a[0], a[1], a[2], false, &a[3]));
     case B_pwrite: case B_pwrite_nocancel: return done(transfer(a[0], a[1], a[2], true, &a[3]));
     case B_readv: case B_readv_nocancel: return done(transfer_pieces(a[0], a[1], w2, false));
     case B_writev: case B_writev_nocancel:
-      if (g_print_messages && a[0] == 2)
+      if ((g_print_messages && a[0] == 2) || app_output::listened())
         for (uint32_t i = 0; i < w2; ++i) {
-          const uint64_t* piece = reinterpret_cast<const uint64_t*>(a[1]) + size_t{i} * 2;
-          print_message(piece[0], piece[1]);
+          uint64_t piece[2];
+          if (!space::copy_in(piece, a[1] + size_t{i} * sizeof piece, sizeof piece)) break;
+          if (g_print_messages && a[0] == 2) print_message(piece[0], piece[1]);
+          app_output::write(a[0], piece[0], piece[1]);
         }
       return done(transfer_pieces(a[0], a[1], w2, true));
     case B_preadv: case B_preadv_nocancel: return done(transfer_pieces(a[0], a[1], w2, false, &a[3]));

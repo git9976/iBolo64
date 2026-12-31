@@ -86,6 +86,8 @@ func prepareInstaller(root, service, library string) error {
 		// What installd and LaunchServices ask of a program that uses the library's functions.
 		values["com.apple.private.coreservices.can-register-install-results"] = true
 		values["com.apple.private.mobileinstall.allowedSPI"] = []any{"CopyContainerizedAppInfoForLaunchServices"}
+		// And what iOS asks of one that opens apps (src/guest/requests.m).
+		values["com.apple.springboard.launchapplications"] = true
 		return values, p.addLibrary("/" + registrar)
 	})
 }

@@ -23,7 +23,7 @@ It currently reaches the Home Screen of iOS 27.2.1 and supports mouse and keyboa
 
 - An x64 processor and 64-bit Windows. Tested only on Windows 11 so far.
 - An NVIDIA graphics card with Vulkan 1.3. Others have not been tested.
-- 16 GB of memory, and 32 GB of free space on an SSD formatted with NTFS.
+- 16 GB of memory (32 GB recommended), and 32 GB of free space on an SSD formatted with NTFS.
 
 ### Steps
 
@@ -97,6 +97,16 @@ ibolo64 help                        # all commands
 ```
 
 Coordinates go from 0 to 1, starting at the upper left corner. `type` supports only the characters of a US keyboard; for other text use `copy TEXT key cmd+v`.
+
+#### Apps and crashes
+
+```powershell
+ibolo64 apps                        # lists the apps and their identifiers
+ibolo64 launch com.example.app      # opens an app
+ibolo64 launch com.example.app --log  # opens it and shows what it prints, live
+ibolo64 close com.example.app       # closes it
+ibolo64 crash                       # crashes since iOS was started
+```
 
 #### Folder sharing
 

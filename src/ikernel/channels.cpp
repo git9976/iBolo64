@@ -520,11 +520,10 @@ int make_packets(uint32_t* id) {
   return 0;
 }
 
-int make_camera(uint32_t* id) {
+int make_line(Host host, uint32_t room, uint32_t* id) {
   constexpr int kEnxio = 6;
-  constexpr uint32_t kRoom = 5 << 20;  // two pictures
   Hold hold;
-  if (!lines_of(Host::kCamera).online) return kEnxio;
+  if (!lines_of(host).online) return kEnxio;
   End* const e = add(kLocal, kStream, 0);
   if (!e) return kEnfile;
   End* const line = add(kLocal, kStream, 0);
@@ -533,9 +532,9 @@ int make_camera(uint32_t* id) {
     return kEnfile;
   }
   share(*e, ipc::current_task());
-  e->options.receive_size = kRoom;
+  e->options.receive_size = room;
   line->is_line = true;
-  line->host = Host::kCamera;
+  line->host = host;
   line->parcels = 1;  // the host's
   join(*e, *line);
   changed(*line);
@@ -958,9 +957,10 @@ std::vector<uint32_t> take_changed_lines(Host host) {
   }
   return out;
 }
-void wait_changed_lines(Host host, uint32_t* seen) {
+void wait_changed_lines(Host host, uint32_t* seen, int64_t limit_ns) {
   std::atomic<uint32_t>& bell = lines_of(host).bell;
-  while (bell.load() == *seen) shm::wait(&bell, *seen, -1);
+  while (bell.load() == *seen)
+    if (!shm::wait(&bell, *seen, limit_ns)) break;
   *seen = bell.load();
 }
 

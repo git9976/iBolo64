@@ -39,6 +39,7 @@ add_executable(ikernel
   src/xnu/iokit_host.cpp
   src/xnu/surface_memory.cpp
   src/ikernel/accounting.cpp
+  src/ikernel/app_output.cpp
   src/ikernel/async_files.cpp
   src/ikernel/channels.cpp
   src/ikernel/crash_report.cpp
@@ -81,6 +82,7 @@ add_executable(ikernel
   src/wrappers/control_host.cpp
   src/wrappers/gpu_host.cpp
   src/wrappers/guest_cpu.cpp
+  src/wrappers/helper_host.cpp
   src/ikernel/audio.cpp
   src/wrappers/network_host.cpp
   src/wrappers/shared_folder_host.cpp
@@ -111,8 +113,8 @@ target_link_libraries(ikernel PRIVATE dynarmic avrt bcrypt gdi32 imm32 iphlpapi 
 target_link_options(ikernel PRIVATE -municode -static -Wl,--disable-high-entropy-va -Wl,--disable-dynamicbase
   -Wl,--image-base=0x7ff600000000 -Wl,--no-insert-timestamp)
 
-add_executable(ibolo64 src/cli/main.cpp src/cli/png.cpp src/cli/share.cpp src/cli/settings.cpp src/cli/systems.cpp
-  src/cli/translation_order.cpp)
+add_executable(ibolo64 src/cli/main.cpp src/cli/apps.cpp src/cli/messages.cpp src/cli/png.cpp src/cli/share.cpp
+  src/cli/settings.cpp src/cli/systems.cpp src/cli/translation_order.cpp)
 target_include_directories(ibolo64 PRIVATE src)
 target_compile_definitions(ibolo64 PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00)
 target_compile_options(ibolo64 PRIVATE -Wall -Wextra)

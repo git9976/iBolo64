@@ -219,7 +219,7 @@ code{font-family:"Cascadia Mono",Consolas,monospace;font-size:.92em;overflow-wra
     <ul class="needs">
       <li data-t="need1">x64 处理器，64 位 Windows。目前仅在 Windows 11 上完成测试。</li>
       <li data-t="need2">支持 Vulkan 1.3 的 <b>NVIDIA 显卡</b>。其他显卡未经测试。</li>
-      <li data-t="need3">16 GB 内存，32 GB 可用的固态硬盘（SSD）空间。</li>
+      <li data-t="need3">16 GB 内存（推荐 32 GB），32 GB 可用的固态硬盘（SSD）空间。</li>
       <li data-t="need4">NTFS 格式的磁盘。</li>
     </ul>
     <h3 data-t="setup">安装方法</h3>
@@ -292,7 +292,7 @@ step3: '<b>啟動系統。</b>在控制視窗中按一下「啟動系統」，iO
 step4: '<b>等待編譯</b>。iOS 及其 App 採用 ARM 架構，需要轉譯為 x86 指令才能執行。因此首次進入主畫面時，可能出現 CPU 使用率高、桌布變黑、App 載入緩慢和卡頓。轉譯結果會保留，如果沒有其他相容性問題，通常使用約 <b>15 分鐘</b>後會變得流暢。',
 touch: '點按、長按、滑動', touchBy: '按一下、按住、拖曳滑鼠左鍵', scroll: '捲動頁面', scrollBy: '捲動滾輪', zoom: '兩指縮放', zoomBy: '按住左鍵並捲動滾輪，向上放大，向下縮小', home: '返回主畫面', homeBy: '按一下右鍵，或按 Esc', open: '查看已打開的 App', openBy: '按一下滾輪，或按 F8', lock: '鎖定或點亮螢幕', volume: '音量鍵', copy: '拷貝、貼上', copyBy: 'Ctrl+C、Ctrl+V，可與 Windows 互相複製文字',
 download: '下載安裝程式', source: '查看原始碼', controlAlt: 'iBolo64 的控制視窗：重新啟動、關機、安裝 IPA、共享資料夾、截圖，以及相機、麥克風和聲音的開關',
-need1: 'x64 處理器，64 位元 Windows。目前僅在 Windows 11 上完成測試。', need2: '支援 Vulkan 1.3 的 <b>NVIDIA 顯示卡</b>。其他顯示卡未經測試。', need3: '16 GB 記憶體，32 GB 可用的固態硬碟（SSD）空間。', need4: 'NTFS 格式的磁碟。',
+need1: 'x64 處理器，64 位元 Windows。目前僅在 Windows 11 上完成測試。', need2: '支援 Vulkan 1.3 的 <b>NVIDIA 顯示卡</b>。其他顯示卡未經測試。', need3: '16 GB 記憶體（建議 32 GB），32 GB 可用的固態硬碟（SSD）空間。', need4: 'NTFS 格式的磁碟。',
 faq: '常見問題',
 q1: '與 iDroid 是什麼關係？', a1: 'iBolo64 以 iDroid 為基礎。iDroid 在 Android 手機上執行 iOS，手機採用 arm64 處理器，無需轉譯指令。iBolo64 將其 ikernel 移植到 x64 Windows，並增加了指令轉譯。',
 q2: '是否包含 Apple 的軟體？', a2: '安裝程式不包含 iOS 系統、韌體和 Apple 的閉源程式碼，韌體由使用者自行準備。是否符合 Apple 的授權條款，請自行確認。',
@@ -324,7 +324,7 @@ step3: '<b>Start the system.</b> Click “Start” in the control window. iOS op
 step4: '<b>Wait for compilation.</b> iOS and its apps are built for ARM and have to be translated into x86 instructions to run. When the Home Screen first appears, CPU usage may be high, the wallpaper may be black, apps may load slowly and the system may stutter. The translations are kept, so unless there are other compatibility issues, it usually becomes smooth after about <b>15 minutes</b> of use.',
 touch: 'Tap, touch and hold, swipe', touchBy: 'Click, hold or drag with the left button', scroll: 'Scroll a page', scrollBy: 'Turn the wheel', zoom: 'Pinch to zoom', zoomBy: 'Hold the left button and turn the wheel: up to zoom in, down to zoom out', home: 'Go to the Home Screen', homeBy: 'Right-click, or press Esc', open: 'Show the open apps', openBy: 'Click the wheel, or press F8', lock: 'Lock or wake the screen', volume: 'Volume buttons', copy: 'Copy and paste', copyBy: 'Ctrl+C, Ctrl+V; text can be copied between iOS and Windows',
 download: 'Download the installer', source: 'View the source code', controlAlt: 'The iBolo64 control window: restart, shut down, install an IPA, shared folder, screenshot, and switches for camera, microphone and sound',
-need1: 'An x64 processor and 64-bit Windows. Tested only on Windows 11 so far.', need2: 'An <b>NVIDIA graphics card</b> with Vulkan 1.3. Others have not been tested.', need3: '16 GB of memory and 32 GB of free space on an SSD.', need4: 'A drive formatted with NTFS.',
+need1: 'An x64 processor and 64-bit Windows. Tested only on Windows 11 so far.', need2: 'An <b>NVIDIA graphics card</b> with Vulkan 1.3. Others have not been tested.', need3: '16 GB of memory (32 GB recommended) and 32 GB of free space on an SSD.', need4: 'A drive formatted with NTFS.',
 faq: 'FAQ',
 q1: 'How does it relate to iDroid?', a1: 'iBolo64 is based on iDroid. iDroid runs iOS on Android phones, whose arm64 processors need no instruction translation. iBolo64 ports the ikernel of iDroid to x64 Windows and adds a JIT that translates arm64 instructions to x86-64.',
 q2: 'Does it include software from Apple?', a2: 'The installer contains no iOS system, no firmware and no closed-source code from Apple. You provide the firmware yourself. Please check whether your use complies with Apple’s license terms.',
@@ -356,7 +356,7 @@ step3: '<b>システムを起動します。</b>コントロールウィンド�
 step4: '<b>コンパイルを待ちます</b>。iOS とそのアプリは ARM 向けに作られており、実行するには x86 の命令への変換が必要です。そのため、初めてホーム画面が表示されたときは、CPU 使用率の上昇、壁紙が黒くなる、アプリの読み込みが遅い、システムの動作がカクつくといった症状が出ることがあります。変換した結果は保存されるため、ほかに互換性の問題がなければ、通常は約 <b>15 分</b>使用すると滑らかになります。',
 touch: 'タップ、長押し、スワイプ', touchBy: 'マウスの左ボタンでクリック、長押し、ドラッグ', scroll: 'ページのスクロール', scrollBy: 'ホイールを回す', zoom: '2 本指での拡大と縮小', zoomBy: '左ボタンを押したままホイールを回す（上で拡大、下で縮小）', home: 'ホーム画面に戻る', homeBy: '右クリック、または Esc', open: '開いているアプリの表示', openBy: 'ホイールをクリック、または F8', lock: '画面のロックと点灯', volume: '音量ボタン', copy: 'コピーとペースト', copyBy: 'Ctrl+C、Ctrl+V（Windows との間で文字をコピー可能）',
 download: 'インストーラーをダウンロード', source: 'ソースコードを見る', controlAlt: 'iBolo64 のコントロールウィンドウ：再起動、終了、IPA のインストール、共有フォルダー、スクリーンショット、カメラとマイクとサウンドの切り替え',
-need1: 'x64 プロセッサと 64 ビット版 Windows。現在、動作を確認しているのは Windows 11 のみです。', need2: 'Vulkan 1.3 に対応した <b>NVIDIA の GPU</b>。ほかの GPU ではテストしていません。', need3: '16 GB のメモリと、SSD に 32 GB の空き容量。', need4: 'NTFS 形式のドライブ。',
+need1: 'x64 プロセッサと 64 ビット版 Windows。現在、動作を確認しているのは Windows 11 のみです。', need2: 'Vulkan 1.3 に対応した <b>NVIDIA の GPU</b>。ほかの GPU ではテストしていません。', need3: '16 GB のメモリ（32 GB を推奨）と、SSD に 32 GB の空き容量。', need4: 'NTFS 形式のドライブ。',
 faq: 'よくある質問',
 q1: 'iDroid との関係は？', a1: 'iBolo64 は iDroid をもとにしています。iDroid は Android スマートフォンで iOS を実行します。スマートフォンは arm64 プロセッサのため、命令の変換は不要です。iBolo64 はその ikernel を x64 Windows に移植し、命令の変換を加えました。',
 q2: 'Apple のソフトウェアは含まれますか？', a2: 'インストーラーに iOS、ファームウェア、Apple の非公開ソースコードは含まれません。ファームウェアは利用者が用意します。Apple の使用許諾条件に適合するかどうかは、ご自身でご確認ください。',
@@ -388,7 +388,7 @@ step3: '<b>시스템을 시작합니다.</b> 제어 창에서 ‘시작’을 �
 step4: '<b>컴파일을 기다립니다.</b> iOS와 앱은 ARM용으로 만들어져 있어 실행하려면 x86 명령어로 변환해야 합니다. 따라서 처음 홈 화면이 표시될 때 CPU 사용률이 높아지거나, 배경화면이 검게 표시되거나, 앱이 느리게 로드되거나, 시스템이 끊길 수 있습니다. 변환 결과는 저장되므로 다른 호환성 문제가 없다면 보통 약 <b>15분</b> 정도 사용하면 원활해집니다.',
 touch: '탭, 길게 누르기, 스와이프', touchBy: '마우스 왼쪽 버튼으로 클릭, 길게 누르기, 드래그', scroll: '페이지 스크롤', scrollBy: '휠 돌리기', zoom: '두 손가락 확대/축소', zoomBy: '왼쪽 버튼을 누른 채 휠 돌리기(위로 확대, 아래로 축소)', home: '홈 화면으로 이동', homeBy: '오른쪽 클릭 또는 Esc', open: '열린 앱 보기', openBy: '휠 클릭 또는 F8', lock: '화면 잠금 또는 켜기', volume: '음량 버튼', copy: '복사 및 붙여넣기', copyBy: 'Ctrl+C, Ctrl+V(Windows와 텍스트를 서로 복사 가능)',
 download: '설치 프로그램 다운로드', source: '소스 코드 보기', controlAlt: 'iBolo64 제어 창: 재시동, 종료, IPA 설치, 공유 폴더, 스크린샷, 카메라와 마이크 및 소리 스위치',
-need1: 'x64 프로세서와 64비트 Windows. 현재 Windows 11에서만 테스트했습니다.', need2: 'Vulkan 1.3을 지원하는 <b>NVIDIA 그래픽 카드</b>. 다른 그래픽 카드에서는 테스트하지 않았습니다.', need3: '16GB 메모리와 SSD 여유 공간 32GB.', need4: 'NTFS 형식의 드라이브.',
+need1: 'x64 프로세서와 64비트 Windows. 현재 Windows 11에서만 테스트했습니다.', need2: 'Vulkan 1.3을 지원하는 <b>NVIDIA 그래픽 카드</b>. 다른 그래픽 카드에서는 테스트하지 않았습니다.', need3: '16GB 메모리(32GB 권장)와 SSD 여유 공간 32GB.', need4: 'NTFS 형식의 드라이브.',
 faq: '자주 묻는 질문',
 q1: 'iDroid와는 어떤 관계인가요?', a1: 'iBolo64는 iDroid를 기반으로 합니다. iDroid는 Android 휴대폰에서 iOS를 실행하며, 휴대폰은 arm64 프로세서를 사용하므로 명령어를 변환할 필요가 없습니다. iBolo64는 iDroid의 ikernel을 x64 Windows로 이식하고 명령어 변환을 추가했습니다.',
 q2: 'Apple 소프트웨어가 포함되어 있나요?', a2: '설치 프로그램에는 iOS, 펌웨어 및 Apple의 비공개 소스 코드가 포함되어 있지 않으며, 펌웨어는 사용자가 직접 준비해야 합니다. Apple의 사용권 조건에 부합하는지는 직접 확인하십시오.',

@@ -36,6 +36,9 @@ try {
   Test-Command 'unknown letter' 2 'not on the keyboard' @('type', [string][char]0x4E2D)
   Test-Command 'unknown command' 2 'no such command' @('status', 'dance')
   Test-Command 'no picture' 1 'no picture yet' @('shot', "$base\shot.png")
+  Test-Command 'launch what' 2 'needs' @('launch')
+  Test-Command 'apps before iOS is ready' 1 'not ready' @('apps')
+  Test-Command 'no crash' 0 'no crashes' @('crash', 'waits')
   Set-Content "$base\A b.ipa" 'x'
   Test-Command 'not an app' 1 'install-app|missing' @('install', "$base\A b.ipa")
   Test-Command 'stop' 0 '' @('stop')

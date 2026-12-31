@@ -7,7 +7,7 @@
 // Local sockets reach each other, and so do Internet sockets of this machine. What an Internet
 // socket exchanges with others goes through its line: a second end, which the session's host
 // connects to the real network (wrappers/network_host.h). The camera is a line, too, to
-// wrappers/camera_host.h.
+// wrappers/camera_host.h, and so are the requests to our helper in iOS (wrappers/helper_host.h).
 #pragma once
 #include <cstdint>
 #include <string>
@@ -65,7 +65,6 @@ void init();
 // The new ends are held by the calling process. Errors are Darwin's.
 int make(int domain, int type, int protocol, uint32_t* id);
 int make_packets(uint32_t* id);
-int make_camera(uint32_t* id);  // connected to the camera's host, if it is online
 int make_pair(int domain, int type, bool pipe, uint32_t ids[2]);
 void release(uint32_t id);  // a file of this process is closed
 
@@ -109,7 +108,9 @@ void watch(uint32_t id);  // this process wants to hear of changes
 
 // ---- lines, for the session's host ----
 
-enum class Host { kNetwork, kCamera, kCount };
+enum class Host { kNetwork, kCamera, kHelper, kCount };
+// A stream that leads to this host, for the calling process; `room` is for what comes from it.
+int make_line(Host host, uint32_t room, uint32_t* id);
 struct LineInfo {
   bool exists, stream;
   bool closed;    // the guest's socket is gone
@@ -120,7 +121,7 @@ struct LineInfo {
 void go_online(Host host);  // from now on there are lines to it
 // The lines that have changed since the last time. The other waits until there may be some.
 std::vector<uint32_t> take_changed_lines(Host host);
-void wait_changed_lines(Host host, uint32_t* seen);
+void wait_changed_lines(Host host, uint32_t* seen, int64_t limit_ns = -1);
 LineInfo line_info(uint32_t id);
 void line_connected(uint32_t id);
 void line_failed(uint32_t id, int error);

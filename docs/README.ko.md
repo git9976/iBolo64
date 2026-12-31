@@ -23,7 +23,7 @@ iBolo64는 iDroid를 기반으로 개발되었으며, x64 Windows PC에서 가�
 
 - x64 프로세서와 64비트 Windows. 현재 Windows 11에서만 테스트했습니다.
 - Vulkan 1.3을 지원하는 NVIDIA 그래픽 카드. 다른 그래픽 카드에서는 테스트하지 않았습니다.
-- 16GB 메모리와 SSD(NTFS 형식) 여유 공간 32GB.
+- 16GB 메모리(32GB 권장)와 SSD(NTFS 형식) 여유 공간 32GB.
 
 ### 설치 단계
 
@@ -97,6 +97,16 @@ ibolo64 help                        # 모든 명령
 ```
 
 좌표는 왼쪽 위를 원점으로 하는 0에서 1 사이의 값입니다. `type`은 미국식 키보드의 문자만 지원하므로, 한글 등을 입력하려면 `copy 텍스트 key cmd+v`를 사용하십시오.
+
+#### 앱과 충돌
+
+```powershell
+ibolo64 apps                        # 앱과 식별자 목록
+ibolo64 launch com.example.app      # 앱 실행
+ibolo64 launch com.example.app --log  # 실행하고 출력을 실시간으로 표시
+ibolo64 close com.example.app       # 앱 종료
+ibolo64 crash                       # iOS를 시작한 뒤 발생한 충돌
+```
 
 #### 폴더 공유
 

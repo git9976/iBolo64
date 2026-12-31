@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // An app to install (tests/app/build.ps1): shows how often it was opened, which it keeps in its
-// preferences, and whether it can use the keychain. Declares what it needs of iOS itself, so
-// that no SDK is needed.
+// preferences, and whether it can use the keychain. It writes that, too, for "ibolo64 launch ID --log".
+// With CRASH it ends itself after some seconds. Declares what it needs of iOS itself, so that no SDK is
+// needed.
 typedef signed char BOOL;
 typedef double CGFloat;
 typedef struct { CGFloat x, y, width, height; } CGRect;
@@ -11,6 +12,7 @@ typedef const void* CFTypeRef;
 __attribute__((objc_root_class)) @interface NSObject
 + (instancetype)alloc;
 - (instancetype)init;
+- (void)performSelector:(SEL)what withObject:(id)object afterDelay:(double)seconds;
 @end
 @interface NSString : NSObject
 + (instancetype)stringWithFormat:(NSString*)format, ...;
@@ -53,6 +55,9 @@ __attribute__((objc_root_class)) @interface NSObject
 @interface UIResponder : NSObject
 @end
 
+extern int printf(const char*, ...);
+extern void abort(void);
+extern void NSLog(NSString*, ...);
 extern int UIApplicationMain(int, char**, NSString*, NSString*);
 extern int SecItemAdd(CFTypeRef, CFTypeRef*);
 extern CFTypeRef kSecClass, kSecClassGenericPassword, kSecAttrAccount, kSecAttrService;
@@ -80,8 +85,14 @@ extern CFTypeRef kSecClass, kSecClassGenericPassword, kSecAttrAccount, kSecAttrS
   controller.view = label;
   self.window.rootViewController = controller;
   [self.window makeKeyAndVisible];
+  printf("printed: opened %ld times\n", opened);
+  NSLog(@"logged: keychain %d", status);
+#ifdef CRASH
+  [(NSObject*)self performSelector:@selector(crash) withObject:0 afterDelay:5];
+#endif
   return 1;
 }
+- (void)crash { abort(); }
 @end
 
 int main(int argc, char** argv) { return UIApplicationMain(argc, argv, 0, @"Delegate"); }
