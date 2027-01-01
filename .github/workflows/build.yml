@@ -24,30 +24,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # What runs in iOS can only be built on a Mac.
-  guest:
-    runs-on: xcode-27
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: kept
-        with:
-          path: _build/guest
-          key: guest-${{ hashFiles('scripts/build-guest.sh') }}
-      - name: Build
-        if: steps.kept.outputs.cache-hit != 'true'
-        run: sh scripts/build-guest.sh
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: guest
-          path: _build/guest
-          if-no-files-found: error
-
   build:
-    needs: guest
     runs-on: windows-2025
     timeout-minutes: 90
     defaults:
@@ -64,11 +41,6 @@ jobs:
             _deps/cargo/registry/cache
             _deps/gopath/pkg/mod/cache/download
           key: deps-${{ hashFiles('scripts/fetch-deps.ps1', 'third_party/reims-vgpu/*.patch', 'third_party/metal2vulkan/*.patch') }}
-      # fetch-deps.ps1 keeps what is there.
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: guest
-          path: _deps
       - name: Build, test and package
         run: scripts/build-all.ps1
       - name: The licenses in the repository are up to date

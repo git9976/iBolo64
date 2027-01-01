@@ -151,7 +151,6 @@ The steps can also be run separately:
 | Script | Purpose |
 |---|---|
 | `scripts\fetch-deps.ps1` | Downloads the dependencies, including the installation component `idroid-installd` and the camera component `ISP.mediacapture` for iOS |
-| `scripts/build-guest.sh` | On a Mac with Xcode 27.2: builds the components that run in iOS from source. The GitHub build runs it; on Windows they are downloaded |
 | `scripts\build-graphics.ps1` | Builds the graphics libraries |
 | `scripts\build-fwprep.ps1`, `scripts\build-register.ps1` | Build the firmware unpacking tool and the app registration component |
 | `scripts\collect-licenses.ps1` | Collects the third-party licenses |
