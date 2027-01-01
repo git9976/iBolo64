@@ -14,7 +14,7 @@ namespace idw::gpu_host {
 // Makes the device, which draws the screen in `window`. `show` is told when there is a picture of
 // its own to see and when there is not. False: the system draws with the processor.
 bool start(HWND__* window, void (*show)(bool on), uint32_t width, uint32_t height, bool verbose, idroid::gpu::Device* out);
-void resized();  // the window was
-void stop();     // before the process ends
+void resized(bool sideways);  // the window was; whether it shows the phone on its side
+void stop();                  // before the process ends
 
 }  // namespace idw::gpu_host

@@ -12,7 +12,7 @@ Add-Type -Namespace Test -Name User -MemberDefinition @"
 [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr window);
 [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr window, uint message, IntPtr w, IntPtr l);
 "@
-$start = 100; $shot = 105; $sound = 118; $interface = 119; $graphics = 123; $close = 0x10; $command = 0x111; $key = 0x100
+$start = 100; $shot = 105; $sound = 118; $interface = 119; $graphics = 123; $rotate = 125; $close = 0x10; $command = 0x111; $key = 0x100
 $base = Join-Path $Build 'gui-test'
 if (Test-Path $base) { Remove-Item -Recurse -Force $base }
 $root = Join-Path $base 'root'
@@ -67,12 +67,12 @@ try {
   $null = [Test.User]::PostMessageW($window, $command, [IntPtr]$graphics, [IntPtr]::Zero)
   Wait-For 'graphics on' { -not (Get-Content "$base\graphics" -ErrorAction SilentlyContinue) }
   $session = Start-Process "$Build\ikernel.exe" "--no-window --root `"$root`" `"$Build\guest\waits`"" -WindowStyle Hidden -PassThru
-  Wait-For 'running: screenshot' { Test-Enabled $shot }
+  Wait-For 'running: screenshot, rotation' { (Test-Enabled $shot) -and (Test-Enabled $rotate) }
   $second = Start-Process "$Build\ibolo64w.exe" "--root `"$root`" `"$base\A b.ipa`"" -WindowStyle Hidden -PassThru
   if (-not $second.WaitForExit(5000)) { $second.Kill(); ++$bad; 'FAILED a second window' }
   Wait-For 'work is over' { Test-Enabled $shot }
   $session.Kill()
-  Wait-For 'ended: no screenshot' { -not (Test-Enabled $shot) }
+  Wait-For 'ended: no screenshot, no rotation' { -not (Test-Enabled $shot) -and -not (Test-Enabled $rotate) }
   $null = [Test.User]::PostMessageW($window, $close, [IntPtr]::Zero, [IntPtr]::Zero)
   Wait-For 'closes' { $gui.HasExited }
 } finally { foreach ($p in $gui, $session) { if ($p -and -not $p.HasExited) { $p.Kill() } } }

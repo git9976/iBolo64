@@ -49,6 +49,7 @@ In the iOS window:
 | Pinch to zoom | Hold the left button and turn the wheel: up to zoom in, down to zoom out |
 | Go to the Home Screen | Right-click, or press Esc |
 | Show the open apps | Click the wheel, or press F8 |
+| Turn the screen on its side, or back | F7, or "Rotate" in the control window |
 | Lock or wake the screen | F9 |
 | Volume buttons | PgUp, PgDn |
 | Copy and paste | Ctrl+C, Ctrl+V; text can be copied between iOS and Windows |

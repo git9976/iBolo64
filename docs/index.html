@@ -245,6 +245,7 @@ code{font-family:"Cascadia Mono",Consolas,monospace;font-size:.92em;overflow-wra
     <tr><th data-t="zoom">两指缩放</th><td data-t="zoomBy">按住左键并滚动滚轮，向上放大，向下缩小</td></tr>
     <tr><th data-t="home">返回主屏幕</th><td data-t="homeBy">单击右键，或按 Esc</td></tr>
     <tr><th data-t="open">查看已打开的应用</th><td data-t="openBy">单击滚轮，或按 F8</td></tr>
+    <tr><th data-t="rotate">横屏、竖屏切换</th><td data-t="rotateBy">F7，或点击控制窗口的“旋转”</td></tr>
     <tr><th data-t="lock">锁定或点亮屏幕</th><td>F9</td></tr>
     <tr><th data-t="volume">音量键</th><td>PgUp / PgDn</td></tr>
     <tr><th data-t="copy">复制、粘贴</th><td data-t="copyBy">Ctrl+C、Ctrl+V，可与 Windows 互相复制文字</td></tr>
@@ -290,7 +291,7 @@ step1: '<b>安裝 iBolo64。</b>僅為目前的使用者安裝，無需系統管
 step2: '<b>匯入韌體。</b>自行準備<a href="https://github.com/git9976/iBolo64/releases/latest"><b>本程式支援的韌體</b></a>（完整 IPSW），拖放到控制視窗。需要網路連線和約 22 GB 可用空間，約需 5 分鐘。',
 step3: '<b>啟動系統。</b>在控制視窗中按一下「啟動系統」，iOS 會在單獨的視窗中顯示。首次啟動較慢，約 5 分鐘後進入主畫面。',
 step4: '<b>等待編譯</b>。iOS 及其 App 採用 ARM 架構，需要轉譯為 x86 指令才能執行。因此首次進入主畫面時，可能出現 CPU 使用率高、桌布變黑、App 載入緩慢和卡頓。轉譯結果會保留，如果沒有其他相容性問題，通常使用約 <b>15 分鐘</b>後會變得流暢。',
-touch: '點按、長按、滑動', touchBy: '按一下、按住、拖曳滑鼠左鍵', scroll: '捲動頁面', scrollBy: '捲動滾輪', zoom: '兩指縮放', zoomBy: '按住左鍵並捲動滾輪，向上放大，向下縮小', home: '返回主畫面', homeBy: '按一下右鍵，或按 Esc', open: '查看已打開的 App', openBy: '按一下滾輪，或按 F8', lock: '鎖定或點亮螢幕', volume: '音量鍵', copy: '拷貝、貼上', copyBy: 'Ctrl+C、Ctrl+V，可與 Windows 互相複製文字',
+touch: '點按、長按、滑動', touchBy: '按一下、按住、拖曳滑鼠左鍵', scroll: '捲動頁面', scrollBy: '捲動滾輪', zoom: '兩指縮放', zoomBy: '按住左鍵並捲動滾輪，向上放大，向下縮小', home: '返回主畫面', homeBy: '按一下右鍵，或按 Esc', open: '查看已打開的 App', openBy: '按一下滾輪，或按 F8', rotate: '橫向、直向切換', rotateBy: 'F7，或按一下控制視窗的「旋轉」', lock: '鎖定或點亮螢幕', volume: '音量鍵', copy: '拷貝、貼上', copyBy: 'Ctrl+C、Ctrl+V，可與 Windows 互相複製文字',
 download: '下載安裝程式', source: '查看原始碼', controlAlt: 'iBolo64 的控制視窗：重新啟動、關機、安裝 IPA、共享資料夾、截圖，以及相機、麥克風和聲音的開關',
 need1: 'x64 處理器，64 位元 Windows。目前僅在 Windows 11 上完成測試。', need2: '支援 Vulkan 1.3 的 <b>NVIDIA 顯示卡</b>。其他顯示卡未經測試。', need3: '16 GB 記憶體（建議 32 GB），32 GB 可用的固態硬碟（SSD）空間。', need4: 'NTFS 格式的磁碟。',
 faq: '常見問題',
@@ -322,7 +323,7 @@ step1: '<b>Install iBolo64.</b> It installs for the current user, without admini
 step2: '<b>Import the firmware.</b> Provide your own full IPSW of the <a href="https://github.com/git9976/iBolo64/releases/latest"><b>firmware this app supports</b></a> and drop it on the control window. This needs a network connection and about 22 GB of free space, and takes about 5 minutes.',
 step3: '<b>Start the system.</b> Click “Start” in the control window. iOS opens in a window of its own. The first start is slower: the Home Screen appears after about 5 minutes.',
 step4: '<b>Wait for compilation.</b> iOS and its apps are built for ARM and have to be translated into x86 instructions to run. When the Home Screen first appears, CPU usage may be high, the wallpaper may be black, apps may load slowly and the system may stutter. The translations are kept, so unless there are other compatibility issues, it usually becomes smooth after about <b>15 minutes</b> of use.',
-touch: 'Tap, touch and hold, swipe', touchBy: 'Click, hold or drag with the left button', scroll: 'Scroll a page', scrollBy: 'Turn the wheel', zoom: 'Pinch to zoom', zoomBy: 'Hold the left button and turn the wheel: up to zoom in, down to zoom out', home: 'Go to the Home Screen', homeBy: 'Right-click, or press Esc', open: 'Show the open apps', openBy: 'Click the wheel, or press F8', lock: 'Lock or wake the screen', volume: 'Volume buttons', copy: 'Copy and paste', copyBy: 'Ctrl+C, Ctrl+V; text can be copied between iOS and Windows',
+touch: 'Tap, touch and hold, swipe', touchBy: 'Click, hold or drag with the left button', scroll: 'Scroll a page', scrollBy: 'Turn the wheel', zoom: 'Pinch to zoom', zoomBy: 'Hold the left button and turn the wheel: up to zoom in, down to zoom out', home: 'Go to the Home Screen', homeBy: 'Right-click, or press Esc', open: 'Show the open apps', openBy: 'Click the wheel, or press F8', rotate: 'Turn the screen on its side, or back', rotateBy: 'F7, or "Rotate" in the control window', lock: 'Lock or wake the screen', volume: 'Volume buttons', copy: 'Copy and paste', copyBy: 'Ctrl+C, Ctrl+V; text can be copied between iOS and Windows',
 download: 'Download the installer', source: 'View the source code', controlAlt: 'The iBolo64 control window: restart, shut down, install an IPA, shared folder, screenshot, and switches for camera, microphone and sound',
 need1: 'An x64 processor and 64-bit Windows. Tested only on Windows 11 so far.', need2: 'An <b>NVIDIA graphics card</b> with Vulkan 1.3. Others have not been tested.', need3: '16 GB of memory (32 GB recommended) and 32 GB of free space on an SSD.', need4: 'A drive formatted with NTFS.',
 faq: 'FAQ',
@@ -354,7 +355,7 @@ step1: '<b>iBolo64 をインストールします。</b>現在のユーザー用
 step2: '<b>ファームウェアをインポートします。</b><a href="https://github.com/git9976/iBolo64/releases/latest"><b>対応ファームウェア</b></a>の完全な IPSW を用意し、コントロールウィンドウにドロップします。ネットワーク接続と約 22 GB の空き容量が必要で、約 5 分かかります。',
 step3: '<b>システムを起動します。</b>コントロールウィンドウで「起動」をクリックすると、iOS が別のウィンドウに表示されます。初回の起動は時間がかかり、約 5 分後にホーム画面が表示されます。',
 step4: '<b>コンパイルを待ちます</b>。iOS とそのアプリは ARM 向けに作られており、実行するには x86 の命令への変換が必要です。そのため、初めてホーム画面が表示されたときは、CPU 使用率の上昇、壁紙が黒くなる、アプリの読み込みが遅い、システムの動作がカクつくといった症状が出ることがあります。変換した結果は保存されるため、ほかに互換性の問題がなければ、通常は約 <b>15 分</b>使用すると滑らかになります。',
-touch: 'タップ、長押し、スワイプ', touchBy: 'マウスの左ボタンでクリック、長押し、ドラッグ', scroll: 'ページのスクロール', scrollBy: 'ホイールを回す', zoom: '2 本指での拡大と縮小', zoomBy: '左ボタンを押したままホイールを回す（上で拡大、下で縮小）', home: 'ホーム画面に戻る', homeBy: '右クリック、または Esc', open: '開いているアプリの表示', openBy: 'ホイールをクリック、または F8', lock: '画面のロックと点灯', volume: '音量ボタン', copy: 'コピーとペースト', copyBy: 'Ctrl+C、Ctrl+V（Windows との間で文字をコピー可能）',
+touch: 'タップ、長押し、スワイプ', touchBy: 'マウスの左ボタンでクリック、長押し、ドラッグ', scroll: 'ページのスクロール', scrollBy: 'ホイールを回す', zoom: '2 本指での拡大と縮小', zoomBy: '左ボタンを押したままホイールを回す（上で拡大、下で縮小）', home: 'ホーム画面に戻る', homeBy: '右クリック、または Esc', open: '開いているアプリの表示', openBy: 'ホイールをクリック、または F8', rotate: '画面の向きの切り替え（縦、横）', rotateBy: 'F7、またはコントロールウィンドウの「回転」', lock: '画面のロックと点灯', volume: '音量ボタン', copy: 'コピーとペースト', copyBy: 'Ctrl+C、Ctrl+V（Windows との間で文字をコピー可能）',
 download: 'インストーラーをダウンロード', source: 'ソースコードを見る', controlAlt: 'iBolo64 のコントロールウィンドウ：再起動、終了、IPA のインストール、共有フォルダー、スクリーンショット、カメラとマイクとサウンドの切り替え',
 need1: 'x64 プロセッサと 64 ビット版 Windows。現在、動作を確認しているのは Windows 11 のみです。', need2: 'Vulkan 1.3 に対応した <b>NVIDIA の GPU</b>。ほかの GPU ではテストしていません。', need3: '16 GB のメモリ（32 GB を推奨）と、SSD に 32 GB の空き容量。', need4: 'NTFS 形式のドライブ。',
 faq: 'よくある質問',
@@ -386,7 +387,7 @@ step1: '<b>iBolo64를 설치합니다.</b> 현재 사용자용으로 설치되�
 step2: '<b>펌웨어를 가져옵니다.</b> <a href="https://github.com/git9976/iBolo64/releases/latest"><b>이 앱이 지원하는 펌웨어</b></a>의 전체 IPSW를 직접 준비하여 제어 창에 끌어다 놓습니다. 네트워크 연결과 약 22GB의 여유 공간이 필요하며, 약 5분이 걸립니다.',
 step3: '<b>시스템을 시작합니다.</b> 제어 창에서 ‘시작’을 클릭하면 iOS가 별도의 창에 표시됩니다. 첫 시작은 더 오래 걸리며, 약 5분 후 홈 화면이 표시됩니다.',
 step4: '<b>컴파일을 기다립니다.</b> iOS와 앱은 ARM용으로 만들어져 있어 실행하려면 x86 명령어로 변환해야 합니다. 따라서 처음 홈 화면이 표시될 때 CPU 사용률이 높아지거나, 배경화면이 검게 표시되거나, 앱이 느리게 로드되거나, 시스템이 끊길 수 있습니다. 변환 결과는 저장되므로 다른 호환성 문제가 없다면 보통 약 <b>15분</b> 정도 사용하면 원활해집니다.',
-touch: '탭, 길게 누르기, 스와이프', touchBy: '마우스 왼쪽 버튼으로 클릭, 길게 누르기, 드래그', scroll: '페이지 스크롤', scrollBy: '휠 돌리기', zoom: '두 손가락 확대/축소', zoomBy: '왼쪽 버튼을 누른 채 휠 돌리기(위로 확대, 아래로 축소)', home: '홈 화면으로 이동', homeBy: '오른쪽 클릭 또는 Esc', open: '열린 앱 보기', openBy: '휠 클릭 또는 F8', lock: '화면 잠금 또는 켜기', volume: '음량 버튼', copy: '복사 및 붙여넣기', copyBy: 'Ctrl+C, Ctrl+V(Windows와 텍스트를 서로 복사 가능)',
+touch: '탭, 길게 누르기, 스와이프', touchBy: '마우스 왼쪽 버튼으로 클릭, 길게 누르기, 드래그', scroll: '페이지 스크롤', scrollBy: '휠 돌리기', zoom: '두 손가락 확대/축소', zoomBy: '왼쪽 버튼을 누른 채 휠 돌리기(위로 확대, 아래로 축소)', home: '홈 화면으로 이동', homeBy: '오른쪽 클릭 또는 Esc', open: '열린 앱 보기', openBy: '휠 클릭 또는 F8', rotate: '화면을 가로 또는 세로로 회전', rotateBy: 'F7 또는 제어 창의 "회전"', lock: '화면 잠금 또는 켜기', volume: '음량 버튼', copy: '복사 및 붙여넣기', copyBy: 'Ctrl+C, Ctrl+V(Windows와 텍스트를 서로 복사 가능)',
 download: '설치 프로그램 다운로드', source: '소스 코드 보기', controlAlt: 'iBolo64 제어 창: 재시동, 종료, IPA 설치, 공유 폴더, 스크린샷, 카메라와 마이크 및 소리 스위치',
 need1: 'x64 프로세서와 64비트 Windows. 현재 Windows 11에서만 테스트했습니다.', need2: 'Vulkan 1.3을 지원하는 <b>NVIDIA 그래픽 카드</b>. 다른 그래픽 카드에서는 테스트하지 않았습니다.', need3: '16GB 메모리(32GB 권장)와 SSD 여유 공간 32GB.', need4: 'NTFS 형식의 드라이브.',
 faq: '자주 묻는 질문',

@@ -29,7 +29,7 @@ try {
   Test-Command 'ps' 0 '\d+\t\d+\t.*waits' @('ps')
   Test-Command 'same root, other spelling' 0 'guests 1' @('--root', "$($root.ToUpper())\", 'status')
   Test-Command 'actions' 0 '^process' @('tap', '0.5', '0.5', 'swipe', '0.5', '0.9', '0.5', '0.2', '0.1', 'key', 'cmd+v', 'key', 'volup',
-    'type', 'Ab 1~?', 'home', 'wake', 'sleep', '0.1', 'status')
+    'type', 'Ab 1~?', 'home', 'rotate', 'wake', 'sleep', '0.1', 'status')
   Test-Command 'off the screen' 2 '0 to 1' @('tap', '5', '0.5')
   Test-Command 'too few numbers' 2 'needs 4 numbers' @('swipe', '0.1', '0.2', '0.3')
   Test-Command 'unknown key' 2 'no such key' @('key', 'cmd+nothing')

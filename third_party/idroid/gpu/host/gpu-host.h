@@ -27,8 +27,8 @@ struct IkernelGpuDevice {
 
 extern "C" {
 __declspec(dllexport) bool ikernel_gpu_start(const IkernelGpuOptions* options, IkernelGpuDevice* device);
-// The window has another size.
-__declspec(dllexport) void ikernel_gpu_resized();
+// The window has another size, or shows the phone on its side (its top to the left) or upright from now on.
+__declspec(dllexport) void ikernel_gpu_resized(bool sideways);
 // Before the process ends: writes the compiled pipelines to the disk.
 __declspec(dllexport) void ikernel_gpu_stop();
 }

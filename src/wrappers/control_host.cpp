@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "base/control_link.h"
@@ -59,6 +60,7 @@ DWORD milliseconds(const std::string& word, DWORD most) {
 
 void swipe(float x0, float y0, float x1, float y1, DWORD time) {
   const auto touch = [](uint32_t phase, float x, float y) {
+    panel_window::to_panel(&x, &y);
     panel::send({panel::Event::kTouch, 0, phase, std::clamp(x, 0.0f, 1.0f), std::clamp(y, 0.0f, 1.0f)});
   };
   touch(kDown, x0, y0);
@@ -123,6 +125,7 @@ bool picture(std::string* out) {
     *out = "there is no picture yet";
     return false;
   }
+  frame = panel_window::as_shown(std::move(frame));
   out->append(reinterpret_cast<const char*>(&frame.width), 4);
   out->append(reinterpret_cast<const char*>(&frame.height), 4);
   out->append(reinterpret_cast<const char*>(frame.pixels.data()), frame.pixels.size() * 4);
@@ -162,10 +165,13 @@ bool perform(const Words& w, std::string* out) {
   } else if (what == "copy" && w.size() == 2) {
     if (!clipboard_host::give(w[1])) return *out = "the clipboard cannot be written", false;
   } else if (what == "home" || what == "switcher") {
-    // The window's own gestures, and the time they take.
+    // As the window does it, and the time it takes.
     if (!window) return *out = "there is no window", false;
     PostMessageW(window, what == "home" ? WM_RBUTTONUP : WM_MBUTTONUP, 0, 0);
     Sleep(what == "home" ? 250 : 1000);
+  } else if (what == "rotate") {
+    if (!window) return *out = "there is no window", false;
+    panel_window::rotate();
   } else if (what == "stop") {
     if (!window || !PostMessageW(window, WM_CLOSE, 0, 0)) return *out = "there is no window", false;
   } else return *out = "unknown request: " + what, false;

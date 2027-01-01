@@ -46,8 +46,8 @@ bool start(HWND window, void (*show)(bool on), uint32_t width, uint32_t height, 
   return true;
 }
 
-void resized() {
-  if (g_resized) g_resized();
+void resized(bool sideways) {
+  if (g_resized) g_resized(sideways);
 }
 void stop() {
   if (g_resized) g_stop();

@@ -1,0 +1,301 @@
+diff --git a/crates/reims-vgpu-c/include/reims_vgpu.h b/crates/reims-vgpu-c/include/reims_vgpu.h
+index 982766cb9d5a42c4d4c4882840cf25cbfa285660..fdb157dfb66fb989b9677731fcc0b6e9fa1b1fce 100644
+--- a/crates/reims-vgpu-c/include/reims_vgpu.h
++++ b/crates/reims-vgpu-c/include/reims_vgpu.h
+@@ -1049,8 +1049,9 @@ void rvg_android_set_native_window(void *a_native_window);
+ void rvg_win32_set_native_window(void *window);
+ 
+ // On Windows, asks for what the display shows to be drawn again: the host's window changed its
+-// size. On any other OS it does nothing. Calls back: never.
+-void rvg_win32_redraw(void);
++// size, or shows it from now on turned by a quarter to the left (`sideways`) or upright. On any
++// other OS it does nothing. Calls back: never.
++void rvg_win32_redraw(bool sideways);
+ 
+ // On Windows, the section of the paging file the device's region is a view of, from its first
+ // byte: a HANDLE of the library's, which the host duplicates into the processes it maps the region
+diff --git a/crates/reims-vgpu-c/src/window.rs b/crates/reims-vgpu-c/src/window.rs
+index a63f1dcb7191758c98d0362b594bc006cc5677d3..45b5fa0bee65c94262aeafb6e0a20d5e4fe32b85 100644
+--- a/crates/reims-vgpu-c/src/window.rs
++++ b/crates/reims-vgpu-c/src/window.rs
+@@ -442,12 +442,15 @@ pub unsafe extern "C" fn rvg_win32_set_native_window(window: *mut c_void) {
+ }
+ 
+ /// On Windows, asks for what the display shows to be drawn again: the host's window changed its
+-/// size. On any other OS it does nothing. Calls back: never.
++/// size, or shows it from now on turned by a quarter to the left (`sideways`) or upright. On any
++/// other OS it does nothing. Calls back: never.
+ #[unsafe(no_mangle)]
+-pub extern "C" fn rvg_win32_redraw() {
++pub extern "C" fn rvg_win32_redraw(sideways: bool) {
+     ffi::export(|| {
+         #[cfg(target_os = "windows")]
+-        reims_vgpu::redraw_win32_window();
++        reims_vgpu::redraw_win32_window(sideways);
++        #[cfg(not(target_os = "windows"))]
++        let _ = sideways;
+     })
+ }
+ 
+diff --git a/crates/reims-vgpu-window/src/native/hwnd.rs b/crates/reims-vgpu-window/src/native/hwnd.rs
+index e0dd3222e6abbcc2440e2e3f5b81d93e28b1d8d6..8b414965e95ee090486c1d363ae75876939ce8a6 100644
+--- a/crates/reims-vgpu-window/src/native/hwnd.rs
++++ b/crates/reims-vgpu-window/src/native/hwnd.rs
+@@ -12,7 +12,7 @@
+ //!
+ //! **The size.** The drawable is the window's client area as each draw reads it. A minimized or
+ //! hidden-to-nothing window has none, and nothing is drawn then. [`redraw`] asks for a draw of
+-//! what the display shows, for a host whose window changed its size.
++//! what the display shows, for a host whose window changed its size, or that wants it sideways.
+ 
+ use std::ffi::c_void;
+ use std::sync::{Arc, Weak};
+@@ -114,6 +114,8 @@ struct Given {
+     window: Option<NativeWindow>,
+     /// Its size in pixels as it was given: the host's one screen's ([`host_screens`]).
+     pixels: Option<(u32, u32)>,
++    /// The display is drawn sideways ([`redraw`]).
++    sideways: bool,
+     /// The display using the host's window, while its render thread lives.
+     active: Weak<Window>,
+ }
+@@ -122,6 +124,7 @@ struct Given {
+ static GIVEN: Mutex<Given> = Mutex::new(Given {
+     window: None,
+     pixels: None,
++    sideways: false,
+     active: Weak::new(),
+ });
+ 
+@@ -139,9 +142,13 @@ pub unsafe fn set_native_window(window: *mut c_void) {
+ }
+ 
+ /// Asks the display that draws into the host's window to draw what it shows again: the host's
+-/// window has another size.
+-pub fn redraw() {
+-    let active = GIVEN.lock().active.upgrade();
++/// window has another size, or shows it from now on turned by a quarter to the left (`sideways`) or
++/// upright.
++pub fn redraw(sideways: bool) {
++    let mut given = GIVEN.lock();
++    given.sideways = sideways;
++    let active = given.active.upgrade();
++    drop(given);
+     if let Some(window) = active {
+         window.surface().request_draw();
+     }
+@@ -263,11 +270,13 @@ fn run(window: &Window, native: NativeWindow) {
+             };
+             presenting.make(|| sink.presenter(&native), || None);
+         }
++        let sideways = GIVEN.lock().sideways;
++        presenting.sideways(sideways);
+         let layout = geometry::layout(
+             (f64::from(width), f64::from(height)),
+             1.0,
+             Insets::default(),
+-            window.mode(),
++            (window.mode()).map(|(w, h)| if sideways { (h, w) } else { (w, h) }),
+         );
+         retry = presenting.draw(
+             layout.drawable,
+diff --git a/crates/reims-vgpu-window/src/present.rs b/crates/reims-vgpu-window/src/present.rs
+index 2a35634b4a26abbd42f1c655fb7c0036b492262c..ea25e6d5f99cf797ebfd5ee2edc603b7235551a1 100644
+--- a/crates/reims-vgpu-window/src/present.rs
++++ b/crates/reims-vgpu-window/src/present.rs
+@@ -82,6 +82,12 @@ pub trait Presenter: Send {
+         overlay: Option<&DrawnOverlay>,
+     ) -> Drawn;
+ 
++    /// From the next draw on, whether the frame is drawn turned by a quarter to the left, its top
++    /// at the left of the region.
++    fn sideways(&mut self, on: bool) {
++        let _ = on;
++    }
++
+     /// Looks at what the presenter waits on of its own while no frame is drawn, as a window's
+     /// direct route waits on the compositor's releases (`reims-vgpu`'s `graphics/direct.rs`), and
+     /// acts on what is due: when the render thread must look again, and whether the window must
+@@ -256,6 +262,14 @@ impl Presenting {
+         }
+     }
+ 
++    /// Whether the presenter draws the frame sideways ([`Presenter::sideways`]).
++    #[cfg(target_os = "windows")]
++    pub(crate) fn sideways(&mut self, on: bool) {
++        if let Some(presenter) = self.presenter.as_mut() {
++            presenter.sideways(on);
++        }
++    }
++
+     /// Has the presenter draw the current frame into an image of `drawable` pixels, `scale` of
+     /// them a point, over `region`, with `cursor` and `overlay` over it: whether to draw again
+     /// after [`RETRY`] (no image came in time). Nothing without a presenter.
+diff --git a/crates/reims-vgpu/src/graphics/rt_window.rs b/crates/reims-vgpu/src/graphics/rt_window.rs
+index 4a20dc61570c1b031160867f799f33352d9fc52c..fd8cfd2bed31f11d7b1cf4e4b2ee83d0806f02f1 100644
+--- a/crates/reims-vgpu/src/graphics/rt_window.rs
++++ b/crates/reims-vgpu/src/graphics/rt_window.rs
+@@ -229,6 +229,10 @@ impl Presenter for RtPresenter {
+         reims_vgpu_window::Look::default()
+     }
+ 
++    fn sideways(&mut self, on: bool) {
++        self.draw.sideways.store(on, Ordering::Relaxed);
++    }
++
+     /// The next image, the display drawn into it, with `cursor` drawn over it where the window
+     /// draws the guest's cursor (`sink`'s module doc, "The guest's cursor") and `overlay` over all
+     /// of it where the window shows one ("The window's overlay"), and its present once
+diff --git a/crates/reims-vgpu/src/graphics/sink.rs b/crates/reims-vgpu/src/graphics/sink.rs
+index 8be594af4d96ca22bdfb11a2f589f9ac22013bc1..b882e9d29f3576936f7fd8ccc7f38d97da1f063e 100644
+--- a/crates/reims-vgpu/src/graphics/sink.rs
++++ b/crates/reims-vgpu/src/graphics/sink.rs
+@@ -319,6 +319,8 @@ pub(crate) struct ScanoutDraw<P: Platform> {
+     /// What draws the window's overlay (the module doc): its pipelines and its image's texture,
+     /// made at their first use.
+     overlay: Mutex<CursorPass<P>>,
++    /// The window shows the frame turned by a quarter to the left.
++    pub(super) sideways: AtomicBool,
+     /// For the tests: every colour takes the pass, with no table.
+     #[cfg(test)]
+     tables_off: AtomicBool,
+@@ -602,7 +604,8 @@ struct Converter<P: Platform> {
+     pipelines: DisplayPipelineCache<P>,
+     /// The strip's positions, float4 × 4.
+     positions: P::Buffer,
+-    /// Its texture coordinates, float2 × 4, the surface's top row at the top.
++    /// Its texture coordinates, float2 × 4, the surface's top row at the top, and after them those
++    /// with the top row at the left ([`coordinates_at`]).
+     coordinates: P::Buffer,
+ }
+ 
+@@ -610,7 +613,14 @@ struct Converter<P: Platform> {
+ const STRIP_POSITIONS: [f32; 16] = [
+     -1.0, -1.0, 0.0, 1.0, -1.0, 1.0, 0.0, 1.0, 1.0, -1.0, 0.0, 1.0, 1.0, 1.0, 0.0, 1.0,
+ ];
+-const STRIP_COORDINATES: [f32; 8] = [0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0];
++const STRIP_COORDINATES: [f32; 16] = [
++    0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0, // upright
++    0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 1.0, // sideways
++];
++/// Where the texture coordinates of a frame drawn `sideways`, or upright, begin in their buffer.
++const fn coordinates_at(sideways: bool) -> u64 {
++    if sideways { 32 } else { 0 }
++}
+ /// `MTLPrimitiveTypeTriangleStrip`.
+ const TRIANGLE_STRIP: u64 = 4;
+ 
+@@ -744,6 +754,7 @@ impl<P: ApiPlatform> ScanoutDraw<P> {
+             halvings: Mutex::default(),
+             cursor: Mutex::new(CursorPass::cursor()),
+             overlay: Mutex::new(CursorPass::overlay()),
++            sideways: AtomicBool::new(false),
+             #[cfg(test)]
+             tables_off: AtomicBool::new(false),
+         }
+@@ -1314,7 +1325,8 @@ impl<P: ApiPlatform> ScanoutDraw<P> {
+         }
+         let scanout = (*self.shown.scanout.lock())?;
+         let frame = (u64::from(scanout.width), u64::from(scanout.height));
+-        let unscaled = frame == (region.width, region.height);
++        let unscaled =
++            frame == (region.width, region.height) && !self.sideways.load(Ordering::Relaxed);
+         let command_buffer = match &color {
+             // Its place's size, through its colour: the colour's twin reads its pages in place,
+             // a drawable pixel for each (the module doc, "The display's colour").
+@@ -1563,6 +1575,7 @@ impl<P: ApiPlatform> ScanoutDraw<P> {
+             table.as_ref(),
+             texture,
+             at,
++            self.sideways.load(Ordering::Relaxed),
+             recorded,
+         )
+     }
+@@ -1643,6 +1656,7 @@ impl<P: ApiPlatform> ScanoutDraw<P> {
+                     None,
+                     &texture,
+                     whole,
++                    false,
+                     &mut recorded,
+                 )
+             }
+@@ -1656,6 +1670,7 @@ impl<P: ApiPlatform> ScanoutDraw<P> {
+                     None,
+                     &texture,
+                     whole,
++                    false,
+                     &mut recorded,
+                 )
+             }
+@@ -1786,6 +1801,7 @@ impl<P: ApiPlatform> ScanoutDraw<P> {
+         table: Option<&P::Texture>,
+         texture: &P::Texture,
+         at: PixelRect,
++        sideways: bool,
+         recorded: &mut Encoded,
+     ) -> Option<()> {
+         let converter = self.converter()?;
+@@ -1852,7 +1868,7 @@ impl<P: ApiPlatform> ScanoutDraw<P> {
+                 },
+                 RenderCmd::SetVertexBuffer {
+                     buffer: Some(&converter.coordinates),
+-                    offset: 0,
++                    offset: coordinates_at(sideways),
+                     index: 1,
+                 },
+             ];
+@@ -1952,8 +1968,14 @@ impl<P: ApiPlatform> ScanoutDraw<P> {
+         let command_buffer = self.surface_command_buffer()?;
+         let frame = (surface.width(), surface.height());
+         let mut read = surface.clone_ref();
+-        for step in (1..=halvings(frame, (region.width, region.height))).rev() {
+-            let size = (region.width << step, region.height << step);
++        let sideways = self.sideways.load(Ordering::Relaxed);
++        // The place as the frame lies: the last draw turns it.
++        let place = match sideways {
++            true => (region.height, region.width),
++            false => (region.width, region.height),
++        };
++        for step in (1..=halvings(frame, place)).rev() {
++            let size = (place.0 << step, place.1 << step);
+             // Refused: the rest of the way is one draw, as for a frame near its region's size.
+             let Some(smaller) = self.halving(step, texture.pixel_format(), size) else {
+                 break;
+@@ -1964,10 +1986,10 @@ impl<P: ApiPlatform> ScanoutDraw<P> {
+                 width: size.0,
+                 height: size.1,
+             };
+-            self.encode_sampled(&command_buffer, &read, &smaller, whole, recorded)?;
++            self.encode_sampled(&command_buffer, &read, &smaller, whole, false, recorded)?;
+             read = smaller;
+         }
+-        self.encode_sampled(&command_buffer, &read, texture, region, recorded)?;
++        self.encode_sampled(&command_buffer, &read, texture, region, sideways, recorded)?;
+         Some(command_buffer)
+     }
+ 
+@@ -1995,13 +2017,14 @@ impl<P: ApiPlatform> ScanoutDraw<P> {
+     }
+ 
+     /// Encodes into `command_buffer` the pass of [`Self::encode_converted`] that draws `surface`
+-    /// into `texture` over `region`.
++    /// into `texture` over `region`, turned where `sideways`.
+     fn encode_sampled(
+         &self,
+         command_buffer: &P::CommandBuffer,
+         surface: &P::Texture,
+         texture: &P::Texture,
+         region: PixelRect,
++        sideways: bool,
+         recorded: &mut Encoded,
+     ) -> Option<()> {
+         let converter = self.converter()?;
+@@ -2064,7 +2087,7 @@ impl<P: ApiPlatform> ScanoutDraw<P> {
+                 },
+                 RenderCmd::SetVertexBuffer {
+                     buffer: Some(&converter.coordinates),
+-                    offset: 0,
++                    offset: coordinates_at(sideways),
+                     index: 1,
+                 },
+                 RenderCmd::SetFragmentTexture {

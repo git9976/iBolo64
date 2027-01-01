@@ -99,6 +99,7 @@ constexpr char kUsage[] =
     "  tap X Y [SECONDS]         touch, or hold for so long\n"
     "  swipe X0 Y0 X1 Y1 [SECONDS]\n"
     "  home, switcher            go to the home screen, show the open apps\n"
+    "  rotate                    turn the phone on its side, or back\n"
     "  key NAME                  power, volup, voldown, or keys: return, cmd+v, shift+tab, ...\n"
     "                            (power does not lock iOS while its lock screen is switched off)\n"
     "  type TEXT                 type on the keyboard (US layout); for other letters: copy, then key cmd+v\n"
@@ -433,7 +434,7 @@ std::vector<Action> parse(const std::vector<std::wstring>& words, std::string* w
       for (size_t k = 0; k < 4; ++k) a.request.push_back(std::to_string(n[k]));
       a.request.push_back(std::to_string(time * 1000));
       a.moves = true;
-    } else if (name == "home" || name == "switcher" || name == "wake") {
+    } else if (name == "home" || name == "switcher" || name == "rotate" || name == "wake") {
       a.request = {name};
       a.moves = true;
     } else if (name == "apps") {

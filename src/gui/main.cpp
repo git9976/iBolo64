@@ -55,9 +55,9 @@ constexpr DWORD kBetweenLooks = 2000;
 // At 96 dots per inch, as all measures here.
 // The systems are in a column at the left, what can be done with the chosen one is at its right.
 constexpr int kWidth = 690, kHeight = 680, kSide = 210, kRow = 46;
-constexpr int kLeft = kSide + 20, kAcross = kWidth - kSide - 40, kHalf = (kAcross - 10) / 2, kThird = (kAcross - 20) / 3;
+constexpr int kLeft = kSide + 20, kAcross = kWidth - kSide - 40, kHalf = (kAcross - 10) / 2, kThird = (kAcross - 20) / 3, kQuarter = (kHalf - 10) / 2;
 
-enum Id : int { kStart = 100, kStop, kRestart, kInstall, kFolder, kShot, kStatus, kMessage, kSystems, kImport, kImportShown, kMemory, kLanguage, kSerial, kCamera, kMicrophone, kFolderOfAll, kRefresh, kSound, kInterface, kClean, kDownload, kAbout, kGraphics, kShowPlace = 200, kShowFolder, kOtherFolder, kUsualFolder, kShowKeys, kDeleteSystem, kGigabytes = 300, kLanguages = 400, kRates = 500, kInterfaces = 700 };
+enum Id : int { kStart = 100, kStop, kRestart, kInstall, kFolder, kShot, kStatus, kMessage, kSystems, kImport, kImportShown, kMemory, kLanguage, kSerial, kCamera, kMicrophone, kFolderOfAll, kRefresh, kSound, kInterface, kClean, kDownload, kAbout, kGraphics, kHelp, kRotate, kShowPlace = 200, kShowFolder, kOtherFolder, kUsualFolder, kShowKeys, kDeleteSystem, kGigabytes = 300, kLanguages = 400, kRates = 500, kInterfaces = 700 };
 enum SerialBox : int { kSerialBox = 2, kSerialNote = 10, kSerialText, kSerialRandom, kSerialDefault };  // in ibolo64w.rc
 enum AboutBox : int { kAboutBox = 3, kAboutIcon = 10, kAboutName, kAboutVersion, kAboutCheck, kAboutFound, kAboutStar, kAboutMark, kAboutLink };
 
@@ -370,6 +370,11 @@ Result shoot() {
   if (command({L"shot", (folder / name).wstring()}, &said)) return {false, explain(said), {}};
   return {true, say(t::kShotSaved), folder / name};
 }
+Result rotate() {
+  std::string said;
+  const bool done = !command({L"rotate"}, &said);
+  return {done, done ? L"" : explain(said), {}};
+}
 
 // ---- the look of it ------------------------------------------------------------------------------
 
@@ -511,7 +516,7 @@ void paint() {
     DrawIconEx(c.dc(), px(16), px(16), g_icon, px(36), px(36), 0, nullptr, DI_NORMAL);
     c.text(L"iBolo64", at(60, 16, kSide - 70, 36), g_big, g_colors.text, kLine);
     c.text(say(g_one_root ? t::kNamedSystem : t::kSystems), at(18, 68, kSide - 36, 22), g_small, g_colors.faint, kLine);
-    c.text(g_looked && !g_look.has_root ? say(t::kGetStarted) : here().root.parent_path().filename().wstring(), at(kLeft, 14, kAcross - 84, 32), g_title, g_colors.text, kLine);
+    c.text(g_looked && !g_look.has_root ? say(t::kGetStarted) : here().root.parent_path().filename().wstring(), at(kLeft, 14, kAcross - 126, 32), g_title, g_colors.text, kLine);
     static constexpr struct {
       t::Text name;
       int y;
@@ -605,9 +610,9 @@ void draw_item(const DRAWITEMSTRUCT& d) {
   const COLORREF line = focus ? g_colors.text : primary ? g_colors.accent : id == kInstall && hovered ? g_colors.accent : g_colors.line;
   c.box(r, id == kInstall ? 10 : 8, fill, line, static_cast<float>(focus ? px(2) : id == kInstall ? px(1) * 1.5f : px(1)), id == kInstall && !focus);
   const COLORREF color = off ? g_colors.idle : primary ? g_colors.on_accent : g_colors.text;
-  if (id == kInterface || id == kAbout) {
-    constexpr wchar_t kGlobe[] = L"\xE774", kInfo[] = L"\xE946";
-    c.text(id == kAbout ? kInfo : kGlobe, r, g_symbols, color, DT_SINGLELINE | DT_CENTER | DT_VCENTER);
+  if (id == kInterface || id == kAbout || id == kHelp) {
+    constexpr wchar_t kGlobe[] = L"\xE774", kInfo[] = L"\xE946", kQuestion[] = L"\xE9CE";
+    c.text(id == kAbout ? kInfo : id == kHelp ? kQuestion : kGlobe, r, g_symbols, color, DT_SINGLELINE | DT_CENTER | DT_VCENTER);
     return;
   }
   if (id == kCamera || id == kMicrophone || id == kSound || id == kGraphics) {
@@ -664,8 +669,9 @@ void lay_out() {
   put(kDownload, 16, 538, kSide - 32, 36);
   put(kImport, 16, 584, kSide - 32, 36);
   put(kFolderOfAll, 16, 630, kSide - 32, 36);
-  put(kAbout, kLeft + kAcross - 76, 14, 34, 34);
-  put(kInterface, kLeft + kAcross - 34, 14, 34, 34);
+  put(kInterface, kLeft + kAcross - 118, 14, 34, 34);
+  put(kHelp, kLeft + kAcross - 76, 14, 34, 34);
+  put(kAbout, kLeft + kAcross - 34, 14, 34, 34);
   put(kStatus, kLeft, 50, kAcross - 42, 22);
   put(kStart, kLeft, 80, kAcross, 38);
   put(kRestart, kLeft, 80, kHalf, 38);
@@ -681,7 +687,8 @@ void lay_out() {
   put(kLanguage, kLeft, 536, kHalf, 40);
   put(kSerial, kLeft + kHalf + 10, 536, kHalf, 40);
   put(kGraphics, kLeft, 584, kHalf, 40);
-  put(kClean, kLeft + kHalf + 10, 584, kHalf, 40);
+  put(kRotate, kLeft + kHalf + 10, 584, kQuarter, 40);
+  put(kClean, kLeft + kHalf + kQuarter + 20, 584, kHalf - kQuarter - 10, 40);
   put(kMessage, kLeft, 632, kAcross, 38);
   SendMessageW(item(kSystems), LB_SETITEMHEIGHT, 0, px(kRow));
 }
@@ -736,7 +743,7 @@ void refresh() {
   ShowWindow(item(kRestart), runs ? SW_SHOW : SW_HIDE);
   ShowWindow(item(kStop), runs ? SW_SHOW : SW_HIDE);
   EnableWindow(item(kStart), idle && g_looked && g_look.has_root);
-  for (const Id id : {kRestart, kStop, kShot}) EnableWindow(item(id), idle && g_look.runs);
+  for (const Id id : {kRestart, kStop, kShot, kRotate}) EnableWindow(item(id), idle && g_look.runs);
   set_text(kMemory, say(t::kMemory) + (L" " + std::to_wstring(g_look.memory ? g_look.memory : idw::memory_choice::kOfThePhone) + L" GB"));
   set_text(kRefresh, say(t::kRefreshRate) + (L" " + std::to_wstring(g_look.refresh) + L" Hz"));
   set_text(kLanguage, say(t::kLanguage) + (L" " + name_of(g_look.language.code)));
@@ -1084,6 +1091,7 @@ void speak() {
 }
 void label() {
   SetWindowTextW(g_window, say(t::kTitle));
+  SetWindowTextW(item(kHelp), say(t::kHelp));
   SetWindowTextW(item(kAbout), say(t::kAbout));
   SetWindowTextW(item(kInterface), say(t::kInterfaceLanguage));
   SetWindowTextW(item(kDownload), say(t::kDownload));
@@ -1095,6 +1103,7 @@ void label() {
   SetWindowTextW(item(kInstall), say(t::kChooseIpa));
   SetWindowTextW(item(kFolder), say(t::kSharedFolder));
   SetWindowTextW(item(kShot), say(t::kScreenshot));
+  SetWindowTextW(item(kRotate), say(t::kRotate));
   SetWindowTextW(item(kSerial), say(t::kSerial));
   SetWindowTextW(item(kClean), say(t::kClean));
 }
@@ -1300,6 +1309,10 @@ void show_about() {
   const std::wstring page = pressed == kAboutCheck ? g_newer : kProject;
   if (reinterpret_cast<INT_PTR>(ShellExecuteW(g_window, L"open", page.c_str(), nullptr, nullptr, SW_SHOWNORMAL)) <= 32) tell(say(t::kNoBrowser), true);
 }
+void show_help() {
+  const std::wstring page = std::wstring(kProject) + L"/blob/main/" + say(t::kHelpPage);
+  if (reinterpret_cast<INT_PTR>(ShellExecuteW(g_window, L"open", page.c_str(), nullptr, nullptr, SW_SHOWNORMAL)) <= 32) tell(say(t::kNoBrowser), true);
+}
 void press(int id) {
   if (id == kMessage && !g_shown_file.empty()) return show_file(g_shown_file);
   if (id == kImport && !g_import_busy) return give(choose(true));
@@ -1312,6 +1325,7 @@ void press(int id) {
   }
   if (id == kInterface) return choose_interface();
   if (id == kDownload) return download_firmware();
+  if (id == kHelp) return show_help();
   if (id == kAbout) return show_about();
   if (!g_working.empty()) return;
   switch (id) {
@@ -1333,6 +1347,7 @@ void press(int id) {
     case kSound: return switch_sound();
     case kGraphics: return switch_graphics();
     case kShot: return work(say(t::kShooting), shoot);
+    case kRotate: return work(say(t::kRotating), rotate);
     case kClean: return work(say(t::kCleaning), clean);
     case kFolder: {
       std::wstring said, wrong;
@@ -1366,7 +1381,7 @@ LRESULT CALLBACK handle(HWND window, UINT message, WPARAM w, LPARAM l) {
       };
       add(L"STATIC", WS_VISIBLE | SS_OWNERDRAW, kStatus);
       add(L"LISTBOX", WS_VISIBLE | WS_TABSTOP | WS_VSCROLL | LBS_OWNERDRAWFIXED | LBS_HASSTRINGS | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT, kSystems);
-      for (const Id id : {kDownload, kImport, kFolderOfAll, kStart, kRestart, kStop, kInstall, kFolder, kShot, kMemory, kRefresh, kLanguage, kSerial, kGraphics, kClean, kCamera, kMicrophone, kSound, kAbout, kInterface})
+      for (const Id id : {kDownload, kImport, kFolderOfAll, kStart, kRestart, kStop, kInstall, kFolder, kShot, kMemory, kRefresh, kLanguage, kSerial, kGraphics, kRotate, kClean, kCamera, kMicrophone, kSound, kInterface, kHelp, kAbout})
         SetWindowSubclass(add(L"BUTTON", WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW, id), button_proc, 0, 0);
       add(L"STATIC", WS_VISIBLE | SS_OWNERDRAW | SS_NOTIFY, kMessage);
       add(L"STATIC", SS_OWNERDRAW, kImportShown);

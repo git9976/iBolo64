@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// The phone's panel (panel.h) and one keyboard, the host's. There are no sensors, mice or gamepads.
+// The phone's panel (panel.h), how the phone is held, and one keyboard, the host's. There are no other
+// sensors, mice or gamepads.
 // The keyboard is attached with the first key pressed on it: while there is one, UIKit looks for the
 // view to focus at every change of the screen, and does not show the keyboard for the fingers.
 #include "kernel/hostlink.h"
@@ -43,12 +44,19 @@ void* take_input(void*) {
         continue;
       }
       Input in{};
-      in.kind = e.kind == panel::Event::kTouch ? Input::kTouch : e.kind == panel::Event::kKey ? Input::kKey : Input::kKeyboardKey;
       in.source = kWindow;
-      in.a = e.a;
-      in.b = e.b;
-      in.x = e.x;
-      in.y = e.y;
+      if (e.kind == panel::Event::kTurn) {
+        constexpr float kUpright = 1, kTopToTheLeft = 3;  // as HID counts them
+        in.kind = Input::kSensor;
+        in.a = kOrientation;
+        in.x = e.a ? kTopToTheLeft : kUpright;
+      } else {
+        in.kind = e.kind == panel::Event::kTouch ? Input::kTouch : e.kind == panel::Event::kKey ? Input::kKey : Input::kKeyboardKey;
+        in.a = e.a;
+        in.b = e.b;
+        in.x = e.x;
+        in.y = e.y;
+      }
       const InputSink sink = g_sink.load();
       if (!sink) continue;
       if (in.kind == Input::kKeyboardKey && !attached) {

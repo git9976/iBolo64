@@ -63,6 +63,10 @@ inline constexpr Text kDownloadOpened{L"已在浏览器中打开 Apple 的下载
                                       L"Apple のダウンロードリンクをブラウザーで開きました（約 11.4 GB）。完了後、ファイルをこのウィンドウにドロップしてください。",
                                       L"브라우저에서 Apple 다운로드 링크를 열었습니다(약 11.4GB). 완료되면 파일을 이 창에 끌어다 놓으십시오."};
 inline constexpr Text kNoBrowser{L"无法打开浏览器。", L"無法開啟瀏覽器。", L"The browser could not be opened.", L"ブラウザーを開けませんでした。", L"브라우저를 열 수 없습니다."};
+inline constexpr Text kHelp{L"帮助", L"說明", L"Help", L"ヘルプ", L"도움말"};
+// How to install, in the README.
+inline constexpr Text kHelpPage{L"docs/README.zh-Hans.md#安装方法", L"docs/README.zh-Hant.md#安裝方法", L"README.md#installation",
+                                L"docs/README.ja.md#インストール方法", L"docs/README.ko.md#설치-방법"};
 inline constexpr Text kAbout{L"关于", L"關於", L"About", L"バージョン情報", L"정보"};
 inline constexpr Text kVersion{L"版本 {0}", L"版本 {0}", L"Version {0}", L"バージョン {0}", L"버전 {0}"};
 inline constexpr Text kCheckUpdate{L"检查更新", L"檢查更新", L"Check for updates", L"更新を確認", L"업데이트 확인"};
@@ -82,6 +86,7 @@ inline constexpr Text kShutDown{L"关机", L"關機", L"Shut down", L"システ�
 inline constexpr Text kChooseIpa{L"选择要安装的 IPA", L"選擇要安裝的 IPA", L"Choose an IPA to install", L"インストールする IPA を選択", L"설치할 IPA 선택"};
 inline constexpr Text kSharedFolder{L"共享文件夹", L"共享資料夾", L"Shared folder", L"共有フォルダー", L"공유 폴더"};
 inline constexpr Text kScreenshot{L"截图", L"截圖", L"Screenshot", L"スクリーンショット", L"스크린샷"};
+inline constexpr Text kRotate{L"旋转", L"旋轉", L"Rotate", L"回転", L"회전"};
 inline constexpr Text kMemory{L"内存上限", L"記憶體上限", L"Memory limit", L"メモリ上限", L"메모리 한도"};
 inline constexpr Text kRefreshRate{L"刷新率", L"更新頻率", L"Refresh rate", L"リフレッシュレート", L"주사율"};
 inline constexpr Text kLanguage{L"语言", L"語言", L"Language", L"言語", L"언어"};
@@ -123,6 +128,7 @@ inline constexpr Text kStarting{L"正在启动…", L"正在啟動…", L"Starti
 inline constexpr Text kShuttingDown{L"正在关机…", L"正在關機…", L"Shutting down…", L"終了しています…", L"종료하는 중…"};
 inline constexpr Text kRestarting{L"正在重启…", L"正在重新啟動…", L"Restarting…", L"再起動しています…", L"재시동하는 중…"};
 inline constexpr Text kShooting{L"正在截图…", L"正在截圖…", L"Taking a screenshot…", L"スクリーンショットを撮影しています…", L"스크린샷을 찍는 중…"};
+inline constexpr Text kRotating{L"正在旋转…", L"正在旋轉…", L"Rotating…", L"回転しています…", L"회전하는 중…"};
 inline constexpr Text kInstalling{L"正在安装应用…", L"正在安裝 App…", L"Installing…", L"アプリをインストールしています…", L"앱을 설치하는 중…"};
 inline constexpr Text kHandling{L"正在处理文件：{0} 个…", L"正在處理檔案：{0} 個…", L"Processing files: {0}…", L"ファイルを処理しています（{0} 件）…", L"파일을 처리하는 중({0}개)…"};
 inline constexpr Text kMoving{L"正在移动系统…", L"正在移動系統…", L"Moving the systems…", L"システムを移動しています…", L"시스템을 이동하는 중…"};

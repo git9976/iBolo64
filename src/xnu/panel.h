@@ -28,8 +28,8 @@ bool powered();
 bool refresh(uint32_t milliseconds);
 
 struct Event {
-  enum Kind : uint32_t { kTouch, kKey, kKeyboardKey, kRefresh } kind;  // kKey: a button of the phone
-  uint32_t a, b;  // finger and phase (0 down, 1 move, 2 up), or usage page << 16 | usage and down
+  enum Kind : uint32_t { kTouch, kKey, kKeyboardKey, kRefresh, kTurn } kind;  // kKey: a button of the phone
+  uint32_t a, b;  // finger and phase (0 down, 1 move, 2 up), usage page << 16 | usage and down, or on its side
   float x, y;     // 0 to 1 from the top left
 };
 void send(const Event& event);

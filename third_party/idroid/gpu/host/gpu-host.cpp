@@ -3799,5 +3799,5 @@ extern "C" bool ikernel_gpu_start(const IkernelGpuOptions* options, IkernelGpuDe
   return true;
 }
 
-extern "C" void ikernel_gpu_resized() { rvg_win32_redraw(); }
+extern "C" void ikernel_gpu_resized(bool sideways) { rvg_win32_redraw(sideways); }
 extern "C" void ikernel_gpu_stop() { rvg_quiesce_for_exit(2500); }

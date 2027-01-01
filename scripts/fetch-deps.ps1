@@ -52,13 +52,15 @@ $parts = [ordered]@{
 }
 $inno = @{ Url = 'https://github.com/jrsoftware/issrc/releases/download/is-7_1_1/innosetup-7.1.1-x64.exe'
   Hash = '8a5a6711c3766a6e5fb74f280ba0e3551e719ce94538d901fdbd1f8f9920b3f0' }
-# Tree: of the sources with the patch in third_party/NAME, so that they are exactly the ones meant.
+# Patches: in third_party/NAME, in this order. Tree: of the sources with them, so that they are exactly the ones meant.
 $sources = @(
   @{ Name = 'boost'; Url = 'https://github.com/azahar-emu/ext-boost.git'; Commit = '6a85c3100499e886e11c87a5c2109eedacea0a61' }
   @{ Name = 'idroid'; Url = 'https://github.com/tiann/iDroid.git'; Commit = '648bf35baa699f8a814e8c61c16670a692cc7757' }
   @{ Name = 'reims-vgpu'; Url = 'https://github.com/steelbrain/reims-vgpu.git'; Commit = 'e343e4c18365b9e0fcd17b6f6b4bdc8f9fa9fbf1'
-    Tree = 'e6d08cade7fdcd673dc011ebc90e74aaf670bb65' }
+    Patches = 'reims-vgpu', 'rotation'
+    Tree = 'cf7dad5f7d9de5403b7e8393dd6ce0d2b8cd3c9d' }
   @{ Name = 'metal2vulkan'; Url = 'https://github.com/steelbrain/metal2vulkan.git'; Commit = 'e57bd01c3643bb89bf70814d7563ec0b1d899fa2'
+    Patches = 'metal2vulkan'
     Tree = '82f764d63c716b2894c36c10fc14cc355d80d0a7' }
 )
 
@@ -156,7 +158,7 @@ foreach ($s in $todoSources) {
   Invoke-Git $new 'fetch', '-q', '--depth', '1', $s.Url, $s.Commit
   Invoke-Git $new 'checkout', '-q', '--detach', 'FETCH_HEAD'
   if ($s.Tree) {
-    Invoke-Git $new 'apply', '--index', '--whitespace=nowarn', (Join-Path $Root "third_party\$($s.Name)\$($s.Name).patch")
+    foreach ($patch in $s.Patches) { Invoke-Git $new 'apply', '--index', '--whitespace=nowarn', (Join-Path $Root "third_party\$($s.Name)\$patch.patch") }
     if ((Invoke-Git $new 'write-tree') -cne $s.Tree) { throw "the patched sources of $($s.Name) are not the expected ones" }
   }
   Move-Into $new "src\$($s.Name)"
