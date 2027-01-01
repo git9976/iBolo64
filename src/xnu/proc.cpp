@@ -3,10 +3,12 @@
 #include "proc.h"
 
 #include <windows.h>
+#include <psapi.h>
 #include <winternl.h>
 
 #include <algorithm>
 #include <cstring>
+#include <iterator>
 #include <string_view>
 #include <unordered_map>
 #include <vector>
@@ -19,6 +21,7 @@
 #include "log.h"
 #include "mig_host.h"
 #include "shm.h"
+#include "vm/guest_space.h"
 
 namespace idroid::proc {
 namespace {
@@ -59,6 +62,7 @@ struct Proc {
   } dirty;
   int32_t memory_priority;  // -1: none given
   uint64_t memory_priority_at;
+  uint64_t memory, memory_peak;  // its own; 0: not measured yet
   int32_t argument_count;
   uint32_t arguments_size;
   char arguments[2048];
@@ -73,7 +77,7 @@ struct Table {
   // The last processes to go, for those who ask late.
   Ended gone[256];
   uint32_t gone_count;
-  std::atomic<uint64_t> memory_used;
+  std::atomic<uint64_t> memory_used, translator_used;
 };
 
 int64_t now() {
@@ -266,6 +270,7 @@ int32_t fork_begin(bool same_program) {
   child->watches = 0;
   child->dirty = {};
   child->memory_priority = -1;
+  child->memory = child->memory_peak = 0;
   pending_of(*child).store(0);
   suspension_of(*child).store(0);
   child->execs = child->forks = 0;
@@ -780,10 +785,10 @@ bool host_mem_available_bytes(uint64_t* out) {
 MemoryPressure memory_pressure() {
   MEMORYSTATUSEX status{};
   status.dwLength = sizeof status;
-  if (!GlobalMemoryStatusEx(&status)) return {100, true};
-  // Also what may be committed still: memory that is asked for but not touched counts there.
-  const uint64_t commit = status.ullAvailPageFile * 100 / status.ullTotalPageFile;
-  return {static_cast<int16_t>(std::min({uint64_t{100} - status.dwMemoryLoad, commit, memory_left() * 100 / mig::memsize()})), false};
+  if (!GlobalMemoryStatusEx(&status)) return {100, true, memory_budget::Bound::kIos};
+  const auto [percent, bound] = memory_budget::left({mig::memsize(), g_table->memory_used.load(), status.ullTotalPhys, status.ullAvailPhys,
+                                                     status.ullTotalPageFile, status.ullAvailPageFile});
+  return {static_cast<int16_t>(percent), false, bound};
 }
 // Windows leaves all memory a process ever touched with it while the PC as a whole has some free.
 // One that has done next to nothing for a while gives up what it does not use: its own pages are
@@ -818,6 +823,67 @@ class Idle {
   int budget_ = 6;  // a second
 };
 
+// What the translator and the rest of ikernel use in each process. Looking takes a walk over its
+// memory, so only a few have their turn each second, new ones first.
+class Translator {
+ public:
+  uint64_t part_of(uint32_t host_pid, uint64_t bytes, uint64_t now) {
+    Seen& s = seen_[host_pid];
+    s.at = now;
+    s.bytes = bytes;
+    if (!s.looked) return static_cast<uint64_t>(bytes * usual_);
+    // The program may have grown since, or both were compressed.
+    return std::min(s.part, static_cast<uint64_t>(bytes * s.share));
+  }
+  void next(uint64_t now) {
+    std::erase_if(seen_, [now](const auto& e) { return e.second.at != now; });
+    std::vector<std::pair<uint64_t, uint32_t>> order;
+    for (const auto& [host_pid, s] : seen_) order.emplace_back(s.looked, host_pid);
+    const size_t turns = std::min<size_t>(order.size(), 6);
+    std::partial_sort(order.begin(), order.begin() + static_cast<ptrdiff_t>(turns), order.end());
+    for (size_t i = 0; i < turns; ++i) look(order[i].second, now);
+    double all = 0, parts = 0;
+    for (const auto& [host_pid, s] : seen_)
+      if (s.looked) all += static_cast<double>(s.bytes), parts += static_cast<double>(s.bytes) * s.share;
+    if (all > 0) usual_ = parts / all;
+  }
+
+ private:
+  struct Seen {
+    uint64_t at, looked, bytes, part;
+    double share;
+  };
+  void look(uint32_t host_pid, uint64_t now) {
+    Seen& s = seen_[host_pid];
+    s.looked = now;
+    const HANDLE process = OpenProcess(PROCESS_QUERY_INFORMATION, FALSE, host_pid);
+    if (!process) return;
+    constexpr uint64_t kHostPage = 0x1000;
+    static PSAPI_WORKING_SET_EX_INFORMATION pages[2048];
+    uint64_t part = 0;
+    MEMORY_BASIC_INFORMATION region;
+    for (uint64_t at = 0; VirtualQueryEx(process, reinterpret_cast<void*>(at), &region, sizeof region);) {
+      const uint64_t end = reinterpret_cast<uint64_t>(region.BaseAddress) + region.RegionSize;
+      // Files and what is shared are no process's own.
+      if (region.State == MEM_COMMIT && region.Type != MEM_MAPPED)
+        for (uint64_t page = reinterpret_cast<uint64_t>(region.BaseAddress); page < end;) {
+          const auto n = static_cast<DWORD>(std::min<uint64_t>(std::size(pages), (end - page) / kHostPage));
+          for (DWORD i = 0; i < n; ++i) pages[i].VirtualAddress = reinterpret_cast<void*>(page + i * kHostPage);
+          if (!QueryWorkingSetEx(process, pages, n * sizeof *pages)) break;
+          for (DWORD i = 0; i < n; ++i)
+            if (pages[i].VirtualAttributes.Valid && !pages[i].VirtualAttributes.Shared) part += kHostPage;
+          page += n * kHostPage;
+        }
+      at = end >= idw::guest_space::kLo && end < idw::guest_space::kHi ? idw::guest_space::kHi : end;
+    }
+    CloseHandle(process);
+    s.part = part;
+    s.share = s.bytes ? std::min(1.0, static_cast<double>(part) / static_cast<double>(s.bytes)) : 0;
+  }
+  std::unordered_map<uint32_t, Seen> seen_;
+  double usual_ = 0;
+};
+
 // These answer every touch, or stand between the user and an application that starts.
 bool always_ready(std::string_view path) {
   for (const std::string_view name : {"/SpringBoard", "/backboardd", "/launchd", "/runningboardd"})
@@ -841,8 +907,10 @@ void measure_memory() {
         ours[p.host_pid] = p.memory_priority <= kOutOfSight && !always_ready(p.path);
   }
   static Idle idle;
+  static Translator translator;
+  std::unordered_map<uint32_t, uint64_t> own;
   const uint64_t now = GetTickCount64();
-  uint64_t used = 0;
+  uint64_t used = 0, beside = 0;
   for (size_t at = 0;;) {
     const auto& p = *reinterpret_cast<const SYSTEM_PROCESS_INFORMATION*>(buffer.data() + at);
     constexpr size_t kPrivateWorkingSet = 8;  // winternl.h does not name it
@@ -850,7 +918,9 @@ void measure_memory() {
     memcpy(&bytes, buffer.data() + at + kPrivateWorkingSet, sizeof bytes);
     const auto host_pid = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(p.UniqueProcessId));
     if (const auto it = ours.find(host_pid); it != ours.end()) {
-      used += bytes;
+      const uint64_t part = translator.part_of(host_pid, bytes, now);
+      used += own[host_pid] = bytes - part;
+      beside += part;
       constexpr size_t kUserTime = 0x28, kWorkingSet = 0x90;  // as above; the kernel's time follows the user's
       uint64_t times[2], resident;
       memcpy(&resident, buffer.data() + at + kWorkingSet, sizeof resident);
@@ -861,7 +931,27 @@ void measure_memory() {
     at += p.NextEntryOffset;
   }
   idle.next(now);
+  translator.next(now);
   g_table->memory_used = used;
+  g_table->translator_used = beside;
+  shm::Hold hold(g_table->lock);
+  for (Proc& p : g_table->procs)
+    if (const auto it = p.pid ? own.find(p.host_pid) : own.end(); it != own.end()) {
+      p.memory = std::max<uint64_t>(it->second, 1);
+      p.memory_peak = std::max(p.memory_peak, p.memory);
+    }
+}
+uint64_t translator_memory() { return g_table->translator_used.load(); }
+bool own_memory(int32_t host_pid, uint64_t* bytes, uint64_t* peak) {
+  if (host_pid <= 0) host_pid = static_cast<int32_t>(GetCurrentProcessId());
+  shm::Hold hold(g_table->lock);
+  for (const Proc& p : g_table->procs)
+    if (p.pid && p.host_pid == static_cast<uint32_t>(host_pid) && p.memory) {
+      *bytes = p.memory;
+      *peak = p.memory_peak;
+      return true;
+    }
+  return false;
 }
 uint64_t memory_left() {
   const uint64_t used = g_table->memory_used.load();

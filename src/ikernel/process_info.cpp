@@ -87,7 +87,9 @@ void task_info(const Target& t, uint8_t* b) {
     return (static_cast<uint64_t>(f.dwHighDateTime) << 32 | f.dwLowDateTime) * commpage::kFrequency / 10000000;
   };
   put(b, uint64_t{1} << 32);
-  put(b + 8, static_cast<uint64_t>(memory.WorkingSetSize));
+  uint64_t own = memory.WorkingSetSize, peak;
+  proc::own_memory(proc::host_pid_of(t.pid), &own, &peak);
+  put(b + 8, own);
   put(b + 16, ticks(user));
   put(b + 24, ticks(kernel));
   put(b + 52, static_cast<int32_t>(memory.PageFaultCount));

@@ -5,7 +5,7 @@
 
 #include "dynarmic/common/memory_pool.h"
 
-#include <cstdlib>
+#include <new>
 
 namespace Dynarmic::Common {
 
@@ -15,10 +15,10 @@ Pool::Pool(size_t object_size, size_t initial_pool_size)
 }
 
 Pool::~Pool() {
-    std::free(current_slab);
+    ::operator delete(current_slab);
 
     for (char* slab : slabs) {
-        std::free(slab);
+        ::operator delete(slab);
     }
 }
 
@@ -36,7 +36,7 @@ void* Pool::Alloc() {
 }
 
 void Pool::AllocateNewSlab() {
-    current_slab = static_cast<char*>(std::malloc(object_size * slab_size));
+    current_slab = static_cast<char*>(::operator new(object_size * slab_size));
     current_ptr = current_slab;
     remaining = slab_size;
 }

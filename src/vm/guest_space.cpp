@@ -13,7 +13,9 @@
 #include <vector>
 
 #include "base/log.h"
+#include "base/promised.h"
 #include "base/shared_arena.h"
+#include "vm/sparse_table.h"
 
 namespace idw::guest_space {
 namespace {
@@ -27,8 +29,12 @@ constexpr uint8_t kLazy = 0x40;
 // Of a private view, not written since it was mapped. The host counts such pages from the moment
 // they are writable, so they are read-only until the first write (see make_writable).
 constexpr uint8_t kClean = 0x20;
+// Of a large private view that is not mapped here yet: the host promises the page tables of a view
+// at once, for all of its size. It is mapped piece by piece, when something of a piece is used.
+constexpr uint8_t kAway = 0x10;
+constexpr uint64_t kAwayFrom = 0x800000, kPiece = 0x400000;
 constexpr uint64_t kWriteStep = 0x10000;
-constexpr uint64_t kLazyFrom = 0x40000, kLazyStep = 0x40000;
+constexpr uint64_t kLazyFrom = 0x40000, kLazyStep = 0x10000;
 constexpr uint64_t kDefaultHint = 0x310000000ull;  // above the shared cache
 
 // One byte per guest page: kUsed plus its protection. Zero pages cost nothing.
@@ -53,6 +59,7 @@ struct Region {
   // Of a shared mapping of a file: which file. The part past its end is private memory with
   // this set, until the file is longer (see refit).
   FILE_ID_INFO file{};
+  bool away = false;  // not mapped yet: a placeholder, with kAway set for its pages
 
   bool of_file() const { return file.VolumeSerialNumber != 0; }
 };
@@ -104,7 +111,7 @@ void mark(uint64_t address, uint64_t size, uint8_t value) {
 void mark_protection(uint64_t address, uint64_t size, uint32_t prot) {
   const uint64_t first = index_of(address), count = size / kPage;
   for (uint64_t i = first; i < first + count; ++i)
-    g_pages[i].store(static_cast<uint8_t>((g_pages[i].load() & (kLazy | kClean)) | kUsed | prot), std::memory_order_release);
+    g_pages[i].store(static_cast<uint8_t>((g_pages[i].load() & (kLazy | kClean | kAway)) | kUsed | prot), std::memory_order_release);
 }
 
 // Calls f(from, to, flags) for each run of pages that have memory and the same flags. The range
@@ -162,10 +169,16 @@ void take(uint64_t address, uint64_t size) {
 }
 
 void map_view(uint64_t address, const Region& r) {
+  if (r.away) {
+    g_regions[address] = r;
+    return;
+  }
   const ULONG protection = r.backing == Backing::kCopy || r.read_only ? PAGE_READONLY : PAGE_READWRITE;
   // A view may not reach past the last byte of a file; the host fills up the page.
-  require(g_map3(r.section, nullptr, host(address), r.offset, std::min(r.size, r.length - r.offset),
-                 MEM_REPLACE_PLACEHOLDER, protection, nullptr, 0));
+  require(when_promised([&] {
+    return g_map3(r.section, nullptr, host(address), r.offset, std::min(r.size, r.length - r.offset),
+                  MEM_REPLACE_PLACEHOLDER, protection, nullptr, 0) != nullptr;
+  }));
   g_regions[address] = r;
 }
 
@@ -177,18 +190,59 @@ HANDLE duplicate(HANDLE h) {
 
 void restore_protection(uint64_t address, uint64_t size, Backing backing) {
   const uint64_t end = address + size;
-  for (uint64_t a = address; a < end; a = round_down(a) + kPage) {
+  for (uint64_t a = address; a < end;) {
+    const DWORD wanted = host_protection_of(g_pages[index_of(a)].load(), backing);
+    uint64_t stop = a;
+    while (stop < end && host_protection_of(g_pages[index_of(stop)].load(), backing) == wanted) stop = std::min(round_down(stop) + kPage, end);
     DWORD old;
-    require(VirtualProtect(host(a), std::min(round_down(a) + kPage, end) - a,
-                           host_protection_of(g_pages[index_of(a)].load(), backing), &old));
+    require(when_promised([&] { return VirtualProtect(host(a), stop - a, wanted, &old) != 0; }));
+    a = stop;
+  }
+}
+
+// Maps the pieces that are away of what the range touches. With the lock held alone.
+void bring(uint64_t address, uint64_t size) {
+  const uint64_t end = address + size;
+  auto it = g_regions.upper_bound(address);
+  if (it != g_regions.begin()) --it;
+  while (it != g_regions.end() && it->first < end) {
+    const uint64_t start = it->first, stop = start + it->second.size;
+    if (!it->second.away || stop <= address) {
+      ++it;
+      continue;
+    }
+    const Region r = it->second;
+    const uint64_t from = std::max(start, std::max(start, address) & ~(kPiece - 1));
+    const uint64_t to = std::min(stop, (std::min(stop, end) + kPiece - 1) & ~(kPiece - 1));
+    if (from != start || to != stop) require(split_placeholder(from, to - from));
+    auto part = [&](uint64_t first, uint64_t last, bool away) {
+      if (first >= last) return;
+      Region piece = r;
+      piece.size = last - first;
+      piece.section = duplicate(r.section);
+      piece.offset += first - start;
+      piece.away = away;
+      map_view(first, piece);
+    };
+    g_regions.erase(it);
+    part(start, from, true);
+    part(from, to, false);
+    part(to, stop, true);
+    CloseHandle(r.section);
+    // The first and the last page may be in two regions: those have one mapping, and go together.
+    for (uint64_t a = from; a < to; a += kPage) g_pages[index_of(a)].fetch_and(static_cast<uint8_t>(~kAway));
+    restore_protection(from, to - from, r.backing);
+    it = g_regions.lower_bound(to);
   }
 }
 
 // Private memory in a placeholder of exactly this range.
 bool map_private(uint64_t address, uint64_t size, uint32_t prot) {
   const bool lazy = size >= kLazyFrom;
-  if (!g_alloc2(nullptr, host(address), size, MEM_RESERVE | MEM_REPLACE_PLACEHOLDER | (lazy ? 0 : MEM_COMMIT),
-                host_protection(prot), nullptr, 0))
+  if (!when_promised([&] {
+        return g_alloc2(nullptr, host(address), size, MEM_RESERVE | MEM_REPLACE_PLACEHOLDER | (lazy ? 0 : MEM_COMMIT),
+                        host_protection(prot), nullptr, 0) != nullptr;
+      }))
     return false;
   g_regions[address] = {size, nullptr, 0, 0, Backing::kPrivate, false, 0};
   mark(address, size, static_cast<uint8_t>(kUsed | prot | (lazy ? kLazy : 0)));
@@ -206,7 +260,7 @@ bool back_page(uint64_t address) {
   uint64_t from = round_down(address), to = from + kPage;
   while (from > low && g_pages[index_of(from - kPage)].load() == page) from -= kPage;
   while (to < high && g_pages[index_of(to)].load() == page) to += kPage;
-  if (!VirtualAlloc(host(from), to - from, MEM_COMMIT, host_protection(page & 7))) return false;
+  if (!when_promised([&] { return VirtualAlloc(host(from), to - from, MEM_COMMIT, host_protection(page & 7)) != nullptr; })) return false;
   for (uint64_t a = from; a < to; a += kPage) g_pages[index_of(a)].fetch_and(static_cast<uint8_t>(~kLazy));
   return true;
 }
@@ -223,18 +277,44 @@ bool make_writable(uint64_t address) {
   for (auto it = std::prev(g_regions.upper_bound(from)); it != g_regions.end() && it->first < to; ++it) {
     const uint64_t start = std::max(it->first, from), stop = std::min(it->first + it->second.size, to);
     DWORD old;
-    if (start < stop && !VirtualProtect(host(start), stop - start, host_protection(page & 7, it->second.backing), &old))
+    if (start < stop && !when_promised([&] {
+          return VirtualProtect(host(start), stop - start, host_protection(page & 7, it->second.backing), &old) != 0;
+        }))
       return false;
   }
   for (uint64_t a = from; a < to; a += kPage) g_pages[index_of(a)].fetch_and(static_cast<uint8_t>(~kClean));
   return true;
 }
 
+// Whether something of the range is away, so that bring() has to come first.
+bool any_away(uint64_t address, uint64_t size) {
+  if (!g_pages || !size || !contains(address, size)) return false;
+  for (uint64_t i = index_of(address), last = index_of(address + size - 1); i <= last; ++i)
+    if (g_pages[i].load(std::memory_order_acquire) & kAway) return true;
+  return false;
+}
+
+// The lock, shared, with all of the range mapped that is in use.
+struct SharedWith {
+  SharedWith(uint64_t address, uint64_t size) {
+    AcquireSRWLockShared(&g_lock);
+    while (any_away(address, size)) {
+      ReleaseSRWLockShared(&g_lock);
+      {
+        Exclusive guard;
+        bring(address, size);
+      }
+      AcquireSRWLockShared(&g_lock);
+    }
+  }
+  ~SharedWith() { ReleaseSRWLockShared(&g_lock); }
+};
+
 // accessible() with the lock held.
 bool usable(uint64_t address, uint64_t size, bool write) {
   if (!g_pages || !size || !contains(address, size)) return false;
   const uint64_t first = index_of(address), last = index_of(address + size - 1);
-  const uint8_t wanting = kLazy | (write ? kClean : 0);
+  const uint8_t wanting = kLazy | kAway | (write ? kClean : 0);
   bool prepare = false;
   for (uint64_t i = first; i <= last; ++i) {
     const uint8_t page = g_pages[i].load(std::memory_order_acquire);
@@ -273,6 +353,9 @@ SavedPages changed_pages(const Region& r, uint64_t start, uint64_t from, uint64_
 // Makes the range unused, whatever is in it.
 void clear(uint64_t address, uint64_t size) {
   const uint64_t end = address + size;
+  // What goes as a whole need not come first.
+  bring(address, kPage);
+  bring(end - kPage, kPage);
   mark(address, size, 0);
   auto it = g_regions.upper_bound(address);
   if (it != g_regions.begin()) --it;
@@ -303,7 +386,7 @@ void clear(uint64_t address, uint64_t size) {
         before = changed_pages(r, start, start, from);
         after = changed_pages(r, start, to, stop);
       }
-      require(g_unmap2(GetCurrentProcess(), host(start), MEM_PRESERVE_PLACEHOLDER));
+      if (!r.away) require(g_unmap2(GetCurrentProcess(), host(start), MEM_PRESERVE_PLACEHOLDER));
       if (from != start || to != stop) require(split_placeholder(from, to - from));
       auto keep = [&](uint64_t first, uint64_t last, const SavedPages& pages) {
         if (first >= last) return;
@@ -311,7 +394,7 @@ void clear(uint64_t address, uint64_t size) {
                          r.read_only, r.length, r.file});
         for (const auto& [at, bytes] : pages) {
           DWORD old;
-          require(VirtualProtect(host(at), bytes.size(), PAGE_WRITECOPY, &old));
+          require(when_promised([&] { return VirtualProtect(host(at), bytes.size(), PAGE_WRITECOPY, &old) != 0; }));
           memcpy(host(at), bytes.data(), bytes.size());
         }
         restore_protection(first, last - first, r.backing);
@@ -356,8 +439,10 @@ void place_file(uint64_t address, uint64_t size, const Region& r) {
   if (in_file && in_file < size) require(split_placeholder(address, in_file));
   if (in_file) map_view(address, r);
   if (in_file == size) return;
-  require(g_alloc2(nullptr, host(address + in_file), size - in_file, MEM_RESERVE | MEM_COMMIT | MEM_REPLACE_PLACEHOLDER,
-                   PAGE_READWRITE, nullptr, 0));
+  require(when_promised([&] {
+    return g_alloc2(nullptr, host(address + in_file), size - in_file, MEM_RESERVE | MEM_COMMIT | MEM_REPLACE_PLACEHOLDER,
+                    PAGE_READWRITE, nullptr, 0) != nullptr;
+  }));
   Region& rest = g_regions[address + in_file] = {size - in_file, nullptr, 0, 0, Backing::kPrivate, false, 0};
   if (!r.of_file()) return;
   rest.offset = r.offset + in_file;
@@ -465,7 +550,7 @@ LONG CALLBACK on_fault(EXCEPTION_POINTERS* info) {
   const uint64_t address = e.ExceptionInformation[1];
   const bool write = e.ExceptionInformation[0] == 1;
   if (!contains(address, 1)) return EXCEPTION_CONTINUE_SEARCH;
-  Shared guard;
+  SharedWith guard(address, 1);
   const uint8_t page = g_pages[index_of(address)].load();
   if (!(page & kUsed) || !(page & (write ? kWrite : kRead | kWrite | kExec))) return EXCEPTION_CONTINUE_SEARCH;
   if (page & kLazy) return back_page(address) ? EXCEPTION_CONTINUE_EXECUTION : EXCEPTION_CONTINUE_SEARCH;
@@ -505,12 +590,9 @@ bool reserve() {
   if (!load_function(module, "VirtualAlloc2", &g_alloc2) || !load_function(module, "MapViewOfFile3", &g_map3) ||
       !load_function(module, "UnmapViewOfFile2", &g_unmap2))
     return false;
-  void* table = VirtualAlloc(nullptr, kPages, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+  void* const table = sparse_table::create(kPages);
   if (!table) return false;
-  if (!g_alloc2(nullptr, host(kLo), kHi - kLo, MEM_RESERVE | MEM_RESERVE_PLACEHOLDER, PAGE_NOACCESS, nullptr, 0)) {
-    VirtualFree(table, 0, MEM_RELEASE);
-    return false;
-  }
+  if (!g_alloc2(nullptr, host(kLo), kHi - kLo, MEM_RESERVE | MEM_RESERVE_PLACEHOLDER, PAGE_NOACCESS, nullptr, 0)) return false;
   g_free[kLo] = kHi - kLo;
   g_pages = static_cast<std::atomic<uint8_t>*>(table);
   return AddVectoredExceptionHandler(1, on_fault) != nullptr;
@@ -524,8 +606,11 @@ uint64_t map(uint64_t address, uint64_t size, uint32_t prot, bool fixed, bool sh
   HANDLE section = nullptr;
   if (shared) {
     SECURITY_ATTRIBUTES inherit{sizeof inherit, nullptr, TRUE};
-    section = CreateFileMappingW(INVALID_HANDLE_VALUE, &inherit, PAGE_READWRITE, static_cast<DWORD>(size >> 32),
-                                 static_cast<DWORD>(size), nullptr);
+    when_promised([&] {
+      section = CreateFileMappingW(INVALID_HANDLE_VALUE, &inherit, PAGE_READWRITE, static_cast<DWORD>(size >> 32),
+                                   static_cast<DWORD>(size), nullptr);
+      return section != nullptr;
+    });
     if (!section) return 0;
   }
   Exclusive guard;
@@ -609,9 +694,13 @@ uint64_t map_file(uint64_t address, uint64_t size, uint32_t prot, bool fixed, bo
     }
   }
   take(address, size);
-  place_file(address, size, {in_file, section, offset, shared_arena::next_id(), shared ? Backing::kShared : Backing::kCopy, read_only, end, id});
-  mark(address, size, static_cast<uint8_t>(kUsed | prot | (shared ? 0 : kClean)));
-  restore_protections(address, size);
+  // Only whole guest pages are away: the end of a file may be inside one.
+  const bool away = !shared && in_file == size && size >= kAwayFrom && end - offset >= size;
+  Region r{in_file, section, offset, shared_arena::next_id(), shared ? Backing::kShared : Backing::kCopy, read_only, end, id};
+  r.away = away;
+  place_file(address, size, r);
+  mark(address, size, static_cast<uint8_t>(kUsed | prot | (shared ? 0 : kClean) | (away ? kAway : 0)));
+  if (!away) restore_protections(address, size);
   return address;
 }
 
@@ -653,14 +742,15 @@ bool protect(uint64_t address, uint64_t size, uint32_t prot) {
   const uint64_t first = index_of(address), count = size / kPage, end = address + size;
   for (uint64_t i = 0; i < count; ++i)
     if (!(g_pages[first + i].load(std::memory_order_relaxed) & kUsed)) return false;
-  // The host changes one allocation at a time.
+  // The host changes one allocation at a time. What is away gets its protection when it is mapped.
   for (auto it = std::prev(g_regions.upper_bound(address)); it != g_regions.end() && it->first < end; ++it) {
+    if (it->second.away) continue;
     const uint64_t from = std::max(it->first, address), to = std::min(it->first + it->second.size, end);
     bool ok = true;
     each_backed(from, to, [&](uint64_t start, uint64_t stop, uint8_t flags) {
       DWORD old;
       const DWORD wanted = host_protection_of(static_cast<uint8_t>(flags | prot), it->second.backing);
-      ok &= VirtualProtect(host(start), stop - start, wanted, &old) != 0;
+      ok &= when_promised([&] { return VirtualProtect(host(start), stop - start, wanted, &old) != 0; });
     });
     if (!ok) return false;
   }
@@ -675,6 +765,7 @@ bool zero(uint64_t address, uint64_t size) {
   const uint64_t end = address + size;
   for (uint64_t a = address; a < end; a += kPage)
     if (!(g_pages[index_of(a)].load() & kUsed)) return false;
+  bring(address, size);
   for (auto it = std::prev(g_regions.upper_bound(address)); it != g_regions.end() && it->first < end; ++it) {
     const uint64_t from = std::max(it->first, address), to = std::min(it->first + it->second.size, end);
     if (it->second.backing == Backing::kPrivate && !((from | to) & (kPage - 1))) {
@@ -683,7 +774,7 @@ bool zero(uint64_t address, uint64_t size) {
       continue;
     }
     DWORD old;
-    require(VirtualProtect(host(from), to - from, host_protection(kWrite, it->second.backing), &old));
+    require(when_promised([&] { return VirtualProtect(host(from), to - from, host_protection(kWrite, it->second.backing), &old) != 0; }));
     memset(host(from), 0, to - from);
     for (uint64_t a = from; a < to; a = round_down(a) + kPage) g_pages[index_of(a)].fetch_and(static_cast<uint8_t>(~kClean));
     restore_protection(from, to - from, it->second.backing);
@@ -692,7 +783,7 @@ bool zero(uint64_t address, uint64_t size) {
 }
 
 bool accessible(uint64_t address, uint64_t size, bool write) {
-  Shared guard;
+  SharedWith guard(address, size);
   return usable(address, size, write);
 }
 
@@ -704,7 +795,7 @@ bool executable(uint64_t address) {
 bool copy_in(void* to, uint64_t from, size_t size) {
   if (!size) return true;
   from = untagged(from);
-  Shared guard;
+  SharedWith guard(from, size);
   if (!usable(from, size, false)) return false;
   memcpy(to, host(from), size);
   return true;
@@ -713,7 +804,7 @@ bool copy_in(void* to, uint64_t from, size_t size) {
 bool copy_out(uint64_t to, const void* from, size_t size) {
   if (!size) return true;
   to = untagged(to);
-  Shared guard;
+  SharedWith guard(to, size);
   if (!usable(to, size, true)) return false;
   memcpy(host(to), from, size);
   return true;
@@ -722,8 +813,12 @@ bool copy_out(uint64_t to, const void* from, size_t size) {
 bool create_object(uint64_t size, Object* out) {
   size = round_up(size);
   SECURITY_ATTRIBUTES inherit{sizeof inherit, nullptr, TRUE};
-  const HANDLE section = CreateFileMappingW(INVALID_HANDLE_VALUE, &inherit, PAGE_READWRITE,
-                                            static_cast<DWORD>(size >> 32), static_cast<DWORD>(size), nullptr);
+  HANDLE section = nullptr;
+  when_promised([&] {
+    section = CreateFileMappingW(INVALID_HANDLE_VALUE, &inherit, PAGE_READWRITE, static_cast<DWORD>(size >> 32),
+                                 static_cast<DWORD>(size), nullptr);
+    return section != nullptr;
+  });
   if (!section) return false;
   *out = {section, 0, size, shared_arena::next_id()};
   return true;
@@ -737,6 +832,7 @@ bool share(uint64_t address, uint64_t size, Object* out) {
   const uint64_t first = index_of(address), count = size / kPage;
   for (uint64_t i = 0; i < count; ++i)
     if (!(g_pages[first + i].load(std::memory_order_relaxed) & kUsed)) return false;
+  bring(address, size);
   const auto it = std::prev(g_regions.upper_bound(address));
   const Region& r = it->second;
   if (r.backing == Backing::kShared && !r.read_only && address + size <= it->first + r.size) {
@@ -781,7 +877,7 @@ bool map_object(uint64_t address, uint64_t size, uint32_t prot, const Object& ob
   map_view(address, {size, duplicate(object.section), object.offset, object.id, backing, false, object.length});
   const uint8_t entry = static_cast<uint8_t>(kUsed | prot | (copy ? kClean : 0));
   DWORD old;
-  require(VirtualProtect(host(address), size, host_protection_of(entry, backing), &old));
+  require(when_promised([&] { return VirtualProtect(host(address), size, host_protection_of(entry, backing), &old) != 0; }));
   mark(address, size, entry);
   return true;
 }
@@ -793,13 +889,20 @@ bool extent(uint64_t at, Extent* out) {
   auto it = g_regions.upper_bound(at);
   if (it != g_regions.begin() && std::prev(it)->first + std::prev(it)->second.size > at) --it;
   if (it == g_regions.end()) return false;
-  auto page_at = [](uint64_t a) { return static_cast<uint8_t>(g_pages[index_of(a)].load() & ~(kLazy | kClean)); };
+  auto page_at = [](uint64_t a) { return static_cast<uint8_t>(g_pages[index_of(a)].load() & ~(kLazy | kClean | kAway)); };
   const uint8_t page = page_at(std::max(at, it->first));
+  // The pieces of one mapping are one.
+  const auto one = [](const auto& a, const auto& b) {
+    return a.second.section && a.second.object == b.second.object && a.first + a.second.size == b.first && a.second.offset + a.second.size == b.second.offset;
+  };
+  auto low = it, high = it;
+  while (low != g_regions.begin() && one(*std::prev(low), *low)) --low;
+  while (std::next(high) != g_regions.end() && one(*high, *std::next(high))) ++high;
   uint64_t start = std::max(at, round_down(it->first)), end = start;
-  const uint64_t stop = round_up(it->first + it->second.size);
-  while (start > it->first && page_at(start - kPage) == page) start -= kPage;
+  const uint64_t stop = round_up(high->first + high->second.size);
+  while (start > low->first && page_at(start - kPage) == page) start -= kPage;
   while (end < stop && page_at(end) == page) end += kPage;
-  *out = {start, end, it->second.offset + (start - it->first), page & 7u, it->second.backing == Backing::kShared};
+  *out = {start, end, low->second.offset + (start - low->first), page & 7u, it->second.backing == Backing::kShared};
   return true;
 }
 

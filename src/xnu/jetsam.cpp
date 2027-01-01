@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "log.h"
+#include "mig_host.h"
 #include "proc.h"
 
 namespace idroid::jetsam {
@@ -74,9 +75,10 @@ int tier(const proc::Work& p, int level, uint64_t now) {
 // One that iOS starts again at once is in use: the wait before it goes again doubles.
 class History {
  public:
-  bool may_go(const std::string& path, uint64_t now, bool severe) const {
+  // However short memory is: what comes back at once has given none.
+  bool may_go(const std::string& path, uint64_t now) const {
     const auto it = entries_.find(path);
-    return it == entries_.end() || now - it->second.at >= (severe ? kWaitMs : wait(it->second));
+    return it == entries_.end() || now - it->second.at >= wait(it->second);
   }
   void gone(const std::string& path, uint64_t now) {
     const auto [it, fresh] = entries_.try_emplace(path, Entry{now, 0});
@@ -102,7 +104,8 @@ class History {
 
 void look() {
   static History history;
-  const int level = proc::memory_pressure().level;
+  const proc::MemoryPressure pressure = proc::memory_pressure();
+  const int level = pressure.level;
   if (level >= kCrowded) return;
   std::vector<proc::Work> running = proc::work();
   // Of applications the one longest out of sight goes first, one at a time: that may do.
@@ -116,11 +119,13 @@ void look() {
   for (int t = 0; t <= 3; ++t)
     for (const proc::Work& p : running) {
       if (!budget) return;
-      if (tier(p, level, now) != t || !history.may_go(p.path, now, level < kSevere)) continue;
+      if (tier(p, level, now) != t || !history.may_go(p.path, now)) continue;
       if (!proc::end_for_memory(p.pid, t == 1 || t == 3)) continue;
       budget = t == 1 ? 0 : budget - 1;
       history.gone(p.path, now);
-      logf("ikernel: memory is short (%d%% left): process %d ends: %s", level, p.pid, p.path.c_str());
+      logf("ikernel: memory is short (%d%% left %s; iOS uses %llu MB, the translator %llu MB): process %d ends: %s", level,
+           memory_budget::name(pressure.bound), static_cast<unsigned long long>((mig::memsize() - proc::memory_left()) >> 20),
+           static_cast<unsigned long long>(proc::translator_memory() >> 20), p.pid, p.path.c_str());
     }
 }
 

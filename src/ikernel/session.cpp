@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "base/log.h"
+#include "base/promised.h"
 #include "base/shared_arena.h"
 #include "base/world.h"
 #include "ikernel/commpage.h"
@@ -166,8 +167,10 @@ uint32_t create_process(const void* start) {
     return 0;
   PROCESS_INFORMATION process;
   // It inherits the sections and the futex events under the values they have here.
-  if (!CreateProcessW(program, command, nullptr, nullptr, TRUE, EXTENDED_STARTUPINFO_PRESENT | (start ? 0 : BELOW_NORMAL_PRIORITY_CLASS), nullptr, nullptr, &startup.StartupInfo,
-                      &process)) {
+  if (!when_promised([&] {
+        return CreateProcessW(program, command, nullptr, nullptr, TRUE, EXTENDED_STARTUPINFO_PRESENT | (start ? 0 : BELOW_NORMAL_PRIORITY_CLASS), nullptr, nullptr,
+                              &startup.StartupInfo, &process) != 0;
+      })) {
     logf("ikernel: cannot start a process (error %lu)", GetLastError());
     return 0;
   }

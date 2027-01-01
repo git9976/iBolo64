@@ -8,6 +8,8 @@
 #include <string>
 #include <vector>
 
+#include "memory_budget.h"
+
 namespace idroid::proc {
 
 inline constexpr uint32_t kNoPersona = 0xFFFFFFFFu;
@@ -184,11 +186,15 @@ bool end_for_memory(int32_t pid, bool even_busy);
 struct MemoryPressure {
   int16_t level;  // percent of memory available
   bool incomplete;
+  memory_budget::Bound bound;
 };
-// Of the memory iOS may use or of the computer's, whichever is shorter.
+// Of what iOS may use: what is left of it, or what the computer can still give (see memory_budget.h).
 MemoryPressure memory_pressure();
 void measure_memory();   // what the processes use, for the two around this; now and then, by the host
 uint64_t memory_left();  // of what iOS may use
+uint64_t translator_memory();  // what the processes use beside, together
+// What a process has to itself, without the translator. False before it was measured.
+bool own_memory(int32_t host_pid, uint64_t* bytes, uint64_t* peak);  // 0: this process
 bool host_mem_available_bytes(uint64_t* out);
 
 }  // namespace idroid::proc

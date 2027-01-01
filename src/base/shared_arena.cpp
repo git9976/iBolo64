@@ -2,6 +2,8 @@
 
 #include "base/shared_arena.h"
 
+#include "base/promised.h"
+
 namespace idw::shared_arena {
 namespace {
 
@@ -32,9 +34,12 @@ bool init(HANDLE* section) {
     *section = CreateFileMappingW(INVALID_HANDLE_VALUE, &inherit, PAGE_READWRITE, 0, whole, nullptr);
     if (!*section) return false;
   }
-  g_header = static_cast<Header*>(
-      MapViewOfFileEx(*section, FILE_MAP_ALL_ACCESS, 0, 0, whole, reinterpret_cast<void*>(kBase)));
-  if (!g_header) return false;
+  if (!when_promised([&] {
+        g_header = static_cast<Header*>(
+            MapViewOfFileEx(*section, FILE_MAP_ALL_ACCESS, 0, 0, whole, reinterpret_cast<void*>(kBase)));
+        return g_header != nullptr;
+      }))
+    return false;
   if (fresh) g_header->next_id = 1;
   return true;
 }

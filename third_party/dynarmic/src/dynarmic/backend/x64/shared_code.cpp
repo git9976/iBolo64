@@ -8,6 +8,8 @@
 #include <windows.h>
 #include <winioctl.h>
 
+#include "dynarmic/backend/x64/commit.h"
+
 #include <algorithm>
 #include <array>
 #include <iterator>
@@ -134,12 +136,106 @@ u64 Mix(u64 value) {
     return value ^ value >> 32;
 }
 
+// Windows promises the page tables of a view at once, for all of its size, to each process that has
+// one. So a process maps the section in pieces, each when it is first touched.
+namespace pieces {
+
+constexpr u64 piece_size = 4 * 1024 * 1024;
+
+HANDLE handle;  // null: the section is mapped as a whole
+// Not declared by every toolchain.
+PVOID(WINAPI* alloc2)(HANDLE process, PVOID address, SIZE_T size, ULONG type, ULONG protection, void* parameters, ULONG count);
+PVOID(WINAPI* map3)(HANDLE section, HANDLE process, PVOID address, ULONG64 offset, SIZE_T size, ULONG type, ULONG protection, void* parameters, ULONG count);
+
+u64 Start() {
+    return reinterpret_cast<u64>(section);
+}
+u64 End() {
+    return (Start() + sizeof(Section) + 0xFFF) & ~u64{0xFFF};
+}
+
+// Takes no lock: several threads may do this at once, and whoever touches the section may hold any.
+bool Bring(u64 address) {
+    const u64 from = Start() + (address - Start()) / piece_size * piece_size;
+    const u64 size = std::min(from + piece_size, End()) - from;
+    const u64 in_section = std::min<u64>(size, Start() + sizeof(Section) - from);
+    for (ULONGLONG began = 0;;) {
+        MEMORY_BASIC_INFORMATION now;
+        if (!VirtualQuery(reinterpret_cast<void*>(from), &now, sizeof now)) {
+            return false;
+        }
+        if (now.Type == MEM_MAPPED) {
+            return true;
+        }
+        // Fails when it is cut out already: another thread is about to map it.
+        VirtualFree(reinterpret_cast<void*>(from), size, MEM_RELEASE | MEM_PRESERVE_PLACEHOLDER);
+        if (map3(handle, nullptr, reinterpret_cast<void*>(from), from - Start(), in_section, MEM_REPLACE_PLACEHOLDER, PAGE_EXECUTE_READWRITE, nullptr, 0)) {
+            return true;
+        }
+        // Nothing promised for the moment, or that other thread has not got there yet.
+        if (began == 0) {
+            began = GetTickCount64();
+        } else if (GetTickCount64() - began >= 10000) {
+            return false;
+        }
+        Sleep(1);
+    }
+}
+
+LONG CALLBACK OnFault(EXCEPTION_POINTERS* info) {
+    const EXCEPTION_RECORD& e = *info->ExceptionRecord;
+    if (e.ExceptionCode != EXCEPTION_ACCESS_VIOLATION || e.NumberParameters < 2) {
+        return EXCEPTION_CONTINUE_SEARCH;
+    }
+    const u64 address = e.ExceptionInformation[1];
+    if (address < Start() || address >= End()) {
+        return EXCEPTION_CONTINUE_SEARCH;
+    }
+    const DWORD error = GetLastError();
+    const bool there = Bring(address);
+    // In a piece that is there, memory may still be missing: that is an error.
+    MEMORY_BASIC_INFORMATION now;
+    const bool usable = there && VirtualQuery(reinterpret_cast<void*>(address), &now, sizeof now) && now.State == MEM_COMMIT;
+    SetLastError(error);
+    return usable ? EXCEPTION_CONTINUE_EXECUTION : EXCEPTION_CONTINUE_SEARCH;
+}
+
+bool Init(HANDLE from) {
+    const HMODULE module = GetModuleHandleW(L"kernelbase.dll");
+    alloc2 = reinterpret_cast<decltype(alloc2)>(reinterpret_cast<void*>(GetProcAddress(module, "VirtualAlloc2")));
+    map3 = reinterpret_cast<decltype(map3)>(reinterpret_cast<void*>(GetProcAddress(module, "MapViewOfFile3")));
+    if (!alloc2 || !map3 || !AddVectoredExceptionHandler(1, OnFault)) {
+        return false;
+    }
+    if (alloc2(nullptr, section, End() - Start(), MEM_RESERVE | MEM_RESERVE_PLACEHOLDER, PAGE_NOACCESS, nullptr, 0) != section) {
+        return false;
+    }
+    // The caller closes its own; a forked process has use for this one.
+    const HANDLE self = GetCurrentProcess();
+    return DuplicateHandle(self, from, self, &handle, 0, TRUE, DUPLICATE_SAME_ACCESS) != 0;
+}
+
+}  // namespace pieces
+
 bool Commit(void* start, size_t& committed, size_t needed, size_t limit) {
     if (needed <= committed || section->store.in_file) {
         return true;
     }
     const size_t to = std::min((needed + commit_step - 1) & ~(commit_step - 1), limit);
-    if (!VirtualAlloc(start, to, MEM_COMMIT, PAGE_EXECUTE_READWRITE)) {
+    if (pieces::handle) {
+        // One piece at a time: each is a view of its own.
+        for (u64 at = reinterpret_cast<u64>(start) + committed, end = reinterpret_cast<u64>(start) + to; at < end;) {
+            pieces::Bring(at);
+            const u64 next = std::min(end, pieces::Start() + ((at - pieces::Start()) / pieces::piece_size + 1) * pieces::piece_size);
+            if (!Backend::X64::CommitMemory(reinterpret_cast<void*>(at), next - at, PAGE_EXECUTE_READWRITE)) {
+                return false;
+            }
+            at = next;
+        }
+        committed = to;
+        return true;
+    }
+    if (!Backend::X64::CommitMemory(start, to, PAGE_EXECUTE_READWRITE)) {
         return false;
     }
     committed = to;
@@ -153,7 +249,20 @@ bool CommitCold(size_t index, size_t needed) {
         return true;
     }
     const size_t to = (needed + commit_step - 1) & ~(commit_step - 1);
-    if (!VirtualAlloc(section->code[index] + SharedCode::shard_size - to, to, MEM_COMMIT, PAGE_EXECUTE_READWRITE)) {
+    // Shards end where pieces do, and a step is part of one.
+    static_assert(SharedCode::shard_size % pieces::piece_size == 0 && pieces::piece_size % commit_step == 0);
+    if (pieces::handle) {
+        for (size_t at = shard.cold_committed + commit_step; at <= to; at += commit_step) {
+            u8* const step = section->code[index] + SharedCode::shard_size - at;
+            pieces::Bring(reinterpret_cast<u64>(step));
+            if (!Backend::X64::CommitMemory(step, commit_step, PAGE_EXECUTE_READWRITE)) {
+                return false;
+            }
+        }
+        shard.cold_committed = to;
+        return true;
+    }
+    if (!Backend::X64::CommitMemory(section->code[index] + SharedCode::shard_size - to, to, PAGE_EXECUTE_READWRITE)) {
         return false;
     }
     shard.cold_committed = to;
@@ -499,7 +608,8 @@ bool Init(void** handle, Locks locks_, void* file, u64 key, u64 guest, const u64
             return false;
         }
     }
-    if (!Map(*handle)) {
+    // The session's first process goes through all of it and writes it to the disk.
+    if (fresh ? !Map(*handle) : !pieces::Init(*handle)) {
         return false;
     }
     if (fresh && !VirtualAlloc(&section->prelude, offsetof(Section, links) - offsetof(Section, prelude), MEM_COMMIT, PAGE_READWRITE)) {

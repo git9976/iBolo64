@@ -8,6 +8,7 @@
 #ifdef _WIN32
 #    define WIN32_LEAN_AND_MEAN
 #    include <windows.h>
+#    include "dynarmic/backend/x64/commit.h"
 #else
 #    include <sys/mman.h>
 #endif
@@ -56,7 +57,7 @@ const std::array<Xbyak::Reg64, ABI_PARAM_COUNT> BlockOfCode::ABI_PARAMS = {Block
 namespace {
 
 constexpr size_t CONSTANT_POOL_SIZE = 512 * 1024;
-constexpr size_t PRELUDE_COMMIT_SIZE = 16 * 1024 * 1024;
+constexpr size_t PRELUDE_COMMIT_SIZE = 4 * 1024 * 1024;  // it takes 1.6 MB
 
 class CustomXbyakAllocator : public Xbyak::Allocator {
 public:
@@ -283,12 +284,16 @@ size_t BlockOfCode::SpaceRemaining() const {
 void BlockOfCode::EnsureMemoryCommitted([[maybe_unused]] size_t codesize) {
 #ifdef _WIN32
     if (committed_size < size_ + codesize) {
-        committed_size = std::min<size_t>(maxSize_, committed_size + codesize);
+        const size_t wanted = std::min<size_t>(maxSize_, committed_size + codesize);
 #    ifdef DYNARMIC_ENABLE_NO_EXECUTE_SUPPORT
-        VirtualAlloc(top_, committed_size, MEM_COMMIT, PAGE_READWRITE);
+        const bool made = CommitMemory(top_, wanted, PAGE_READWRITE);
 #    else
-        VirtualAlloc(top_, committed_size, MEM_COMMIT, PAGE_EXECUTE_READWRITE);
+        const bool made = CommitMemory(top_, wanted, PAGE_EXECUTE_READWRITE);
 #    endif
+        if (!made) {
+            throw Xbyak::Error(Xbyak::ERR_CANT_ALLOC);
+        }
+        committed_size = wanted;
     }
 #endif
 }

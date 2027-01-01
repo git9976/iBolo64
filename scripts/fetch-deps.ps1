@@ -57,7 +57,7 @@ $sources = @(
   @{ Name = 'boost'; Url = 'https://github.com/azahar-emu/ext-boost.git'; Commit = '6a85c3100499e886e11c87a5c2109eedacea0a61' }
   @{ Name = 'idroid'; Url = 'https://github.com/tiann/iDroid.git'; Commit = '648bf35baa699f8a814e8c61c16670a692cc7757' }
   @{ Name = 'reims-vgpu'; Url = 'https://github.com/steelbrain/reims-vgpu.git'; Commit = 'e343e4c18365b9e0fcd17b6f6b4bdc8f9fa9fbf1'
-    Tree = 'f7f46884aea8212006a70088c3986d7b21e969ee' }
+    Tree = 'e6d08cade7fdcd673dc011ebc90e74aaf670bb65' }
   @{ Name = 'metal2vulkan'; Url = 'https://github.com/steelbrain/metal2vulkan.git'; Commit = 'e57bd01c3643bb89bf70814d7563ec0b1d899fa2'
     Tree = '82f764d63c716b2894c36c10fc14cc355d80d0a7' }
 )

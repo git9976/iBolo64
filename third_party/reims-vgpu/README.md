@@ -10,7 +10,8 @@ The patch holds
 - the changes that iDroid (https://github.com/tiann/iDroid, `gpu/patches/reims-vgpu` at
   `648bf35baa699f8a814e8c61c16670a692cc7757`) makes, with its preparation for Android done, and
 - the changes for Windows on top: the window of the host program (`native/hwnd.rs`), memory shared with the
-  guest's processes, and ASTC textures decoded where the graphics card has none (`rt_platform/astc.rs`).
+  guest's processes, ASTC textures decoded where the graphics card has none (`rt_platform/astc.rs`), and an
+  allocator that waits when Windows has no memory for the moment (`reims-vgpu-c/src/patient.rs`).
 
 To change it, work in `_deps/src/reims-vgpu`, write the difference to that revision with
 `git diff --binary --full-index`, and put the new tree (`git write-tree`) into `scripts/fetch-deps.ps1`.

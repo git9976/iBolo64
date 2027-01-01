@@ -26,6 +26,7 @@
 
 #include "base/graphics_choice.h"
 #include "base/memory_choice.h"
+#include "base/promised.h"
 #include "base/refresh_choice.h"
 #include "base/serial_choice.h"
 #include "ikernel/path.h"
@@ -45,6 +46,7 @@ std::string to_utf8(const wchar_t* s) {
 
 int wmain(int argc, wchar_t** argv) {
   using namespace idw;
+  wait_in_new();
   // How the session's host starts the others.
   if (argc == 6 && !wcscmp(argv[1], L"--guest")) ikernel::session::guest(argv + 2);
   ikernel::Process options;

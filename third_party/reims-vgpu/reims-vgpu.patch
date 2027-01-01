@@ -475,10 +475,10 @@ index e15514ef445a165f9b34a705c2f4402b51635039..0e9ae8d4eabc602e2f4a9d0d6578033d
 +    }
 +}
 diff --git a/crates/reims-vgpu-c/src/lib.rs b/crates/reims-vgpu-c/src/lib.rs
-index 44b85bf2f80673ce6ca218ac4f47002c028c0b41..859423416c0312a55454720ee459462b188d7bc4 100644
+index 44b85bf2f80673ce6ca218ac4f47002c028c0b41..3385dbffdce59abfb04b6fa99a6fc5a1eaf9943f 100644
 --- a/crates/reims-vgpu-c/src/lib.rs
 +++ b/crates/reims-vgpu-c/src/lib.rs
-@@ -43,15 +43,19 @@ mod table;
+@@ -43,20 +43,31 @@ mod table;
  
  pub use status::RvgStatus;
  
@@ -505,6 +505,90 @@ index 44b85bf2f80673ce6ca218ac4f47002c028c0b41..859423416c0312a55454720ee459462b
      all(target_os = "macos", target_arch = "aarch64")
  ))]
  #[global_allocator]
+ static ALLOCATOR: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
+ 
++/// On Windows: the system's allocator, asked again for a while when it has nothing.
++#[cfg(windows)]
++#[global_allocator]
++static ALLOCATOR: patient::Patient = patient::Patient;
++#[cfg(windows)]
++mod patient;
++
+ /// The platform every handle is made on: the platform over metal2vulkan-runtime (architecture 2.2)
+ /// (`reims_vgpu::DefaultPlatform`).
+ #[cfg(not(test))]
+diff --git a/crates/reims-vgpu-c/src/patient.rs b/crates/reims-vgpu-c/src/patient.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..1041b65763be25007c5fe1a9c00072ab6e566aaf
+--- /dev/null
++++ b/crates/reims-vgpu-c/src/patient.rs
+@@ -0,0 +1,65 @@
++//! An allocator that waits. Windows may refuse memory for the moment: it makes its page file
++//! larger only when it is needed, and the host ends programs out of sight meanwhile. Without
++//! memory the library would end the host's process.
++
++use std::alloc::{GlobalAlloc, Layout, System};
++use std::time::{Duration, Instant};
++
++const STEP: Duration = Duration::from_millis(20);
++const MOST: Duration = Duration::from_secs(10);
++/// A request for more than this is a mistake, or one whose caller can do without.
++const LARGEST: usize = 1 << 30;
++
++pub(crate) struct Patient;
++
++#[cold]
++fn again(size: usize, request: impl Fn() -> *mut u8) -> *mut u8 {
++    let began = Instant::now();
++    while size <= LARGEST && began.elapsed() < MOST {
++        std::thread::sleep(STEP);
++        let block = request();
++        if !block.is_null() {
++            return block;
++        }
++    }
++    std::ptr::null_mut()
++}
++
++// SAFETY: every block is `System`'s, and every call is passed on as it came. A request that
++// failed has changed nothing, so it may be made again.
++unsafe impl GlobalAlloc for Patient {
++    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
++        // SAFETY: the caller's promises are those of `System`.
++        let block = unsafe { System.alloc(layout) };
++        if !block.is_null() {
++            return block;
++        }
++        // SAFETY: as above.
++        again(layout.size(), || unsafe { System.alloc(layout) })
++    }
++
++    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
++        // SAFETY: the caller's promises are those of `System`.
++        let block = unsafe { System.alloc_zeroed(layout) };
++        if !block.is_null() {
++            return block;
++        }
++        // SAFETY: as above.
++        again(layout.size(), || unsafe { System.alloc_zeroed(layout) })
++    }
++
++    unsafe fn realloc(&self, old: *mut u8, layout: Layout, size: usize) -> *mut u8 {
++        // SAFETY: the caller's promises are those of `System`.
++        let block = unsafe { System.realloc(old, layout, size) };
++        if !block.is_null() {
++            return block;
++        }
++        // SAFETY: as above; `old` is still there when it failed.
++        again(size, || unsafe { System.realloc(old, layout, size) })
++    }
++
++    unsafe fn dealloc(&self, block: *mut u8, layout: Layout) {
++        // SAFETY: the block is `System`'s.
++        unsafe { System.dealloc(block, layout) }
++    }
++}
+\ No newline at end of file
 diff --git a/crates/reims-vgpu-c/src/window.rs b/crates/reims-vgpu-c/src/window.rs
 index b742bb5c5a39e78eccedb737bd9b3eae957a2de1..a63f1dcb7191758c98d0362b594bc006cc5677d3 100644
 --- a/crates/reims-vgpu-c/src/window.rs

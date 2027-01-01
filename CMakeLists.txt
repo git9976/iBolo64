@@ -74,6 +74,7 @@ add_executable(ikernel
   src/ikernel/trap.cpp
   src/ikernel/volumes.cpp
   src/vm/guest_space.cpp
+  src/vm/sparse_table.cpp
   src/wrappers/block_recorder.cpp
   src/wrappers/camera_host.cpp
   src/wrappers/clipboard_host.cpp
@@ -143,9 +144,9 @@ target_sources(ibolo64 PRIVATE $<TARGET_OBJECTS:icon>)
 set(REIMS_DIR "${CMAKE_SOURCE_DIR}/_deps/src/reims-vgpu" CACHE PATH "reims-vgpu source")
 set(REIMS_BUILD "${CMAKE_SOURCE_DIR}/_build/reims/release" CACHE PATH "reims-vgpu build")
 if (EXISTS "${REIMS_BUILD}/libreims_vgpu_c.dll.a")
-  add_library(ikernel_gpu SHARED "${IDROID_DIR}/gpu/host/gpu-host.cpp")
+  add_library(ikernel_gpu SHARED "${IDROID_DIR}/gpu/host/gpu-host.cpp" src/base/wait_in_new.cpp)
   set_target_properties(ikernel_gpu PROPERTIES PREFIX "" OUTPUT_NAME ikernel-gpu)
-  target_include_directories(ikernel_gpu PRIVATE "${IDROID_DIR}/kernel" "${REIMS_DIR}/crates/reims-vgpu-c/include"
+  target_include_directories(ikernel_gpu PRIVATE src "${IDROID_DIR}/kernel" "${REIMS_DIR}/crates/reims-vgpu-c/include"
     "${REIMS_DIR}/crates/reims-vgpu-graphics/include" "${REIMS_DIR}/guest/kext/src")
   target_compile_definitions(ikernel_gpu PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00)
   target_link_libraries(ikernel_gpu PRIVATE "${REIMS_BUILD}/libreims_vgpu_c.dll.a" winpthread)
@@ -218,6 +219,11 @@ file(MAKE_DIRECTORY "${first_root}/dev" "${first_root}/sbin" "${first_root}/priv
 add_custom_command(TARGET guest_first_start POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
   "${CMAKE_BINARY_DIR}/guest/first_start" "${first_root}/sbin/launchd" VERBATIM)
 add_test(NAME guest_first_start COMMAND ikernel --no-window --no-gpu --root "${first_root}" /sbin/launchd)
+
+add_executable(memory_budget tests/memory_budget.cpp)
+target_include_directories(memory_budget PRIVATE src)
+target_link_options(memory_budget PRIVATE -static)
+add_test(NAME memory_budget COMMAND memory_budget)
 
 add_guest(waits)
 add_guest(shared_events)

@@ -23,6 +23,7 @@
 #include "threads.h"
 #include "trap.h"
 #include "vm.h"
+#include "vm/sparse_table.h"
 
 namespace idroid {
 namespace {
@@ -57,13 +58,12 @@ bool process_times(HANDLE process, uint64_t* user, uint64_t* system) {
 }  // namespace
 
 void* private_table(size_t size) {
-  void* const table = VirtualAlloc(nullptr, size, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+  void* const table = idw::sparse_table::create(size);
   if (!table) fatal("out of memory");
   return table;
 }
 void clear_private_table(void* table, size_t size) {
-  if (!VirtualFree(table, size, MEM_DECOMMIT) || !VirtualAlloc(table, size, MEM_COMMIT, PAGE_READWRITE))
-    fatal("out of memory");
+  if (!idw::sparse_table::clear(table, size)) fatal("cannot clear a table");
 }
 
 void fatal(const char* what) {
@@ -158,8 +158,11 @@ void read_task_mem(int32_t host_pid, uint64_t* virtual_size, uint64_t* resident,
   const ProcessHandle process(host_pid);
   PROCESS_MEMORY_COUNTERS counters{};
   if (!process.get() || !GetProcessMemoryInfo(process.get(), &counters, sizeof counters)) return;
-  *resident = counters.WorkingSetSize;
-  *resident_peak = counters.PeakWorkingSetSize;
+  // On a phone there is no translator: what it uses is not the program's.
+  if (!proc::own_memory(host_pid, resident, resident_peak)) {
+    *resident = counters.WorkingSetSize;
+    *resident_peak = counters.PeakWorkingSetSize;
+  }
   *virtual_size = std::max<uint64_t>(host_pid <= 0 ? vm::mapped_bytes() : counters.PagefileUsage, *resident);
 }
 

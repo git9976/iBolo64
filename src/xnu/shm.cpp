@@ -8,6 +8,7 @@
 #include <bit>
 #include <cstring>
 
+#include "base/promised.h"
 #include "ikernel/futex.h"
 #include "log.h"
 
@@ -63,7 +64,7 @@ unsigned class_of(size_t size) {
 }
 
 void back(uint64_t from, uint64_t to) {
-  if (!VirtualAlloc(reinterpret_cast<void*>(kBase + from), to - from, MEM_COMMIT, PAGE_READWRITE))
+  if (!idw::when_promised([&] { return VirtualAlloc(reinterpret_cast<void*>(kBase + from), to - from, MEM_COMMIT, PAGE_READWRITE) != nullptr; }))
     out_of_memory(to - from);
 }
 
@@ -115,7 +116,11 @@ bool init(void** section) {
                                   static_cast<DWORD>(kSize >> 32), static_cast<DWORD>(kSize), nullptr);
     if (!*section) return false;
   }
-  void* const view = MapViewOfFileEx(*section, FILE_MAP_ALL_ACCESS, 0, 0, kSize, g_arena);
+  void* view = nullptr;
+  idw::when_promised([&] {
+    view = MapViewOfFileEx(*section, FILE_MAP_ALL_ACCESS, 0, 0, kSize, g_arena);
+    return view != nullptr;
+  });
   if (view != g_arena) return false;
   if (g_attached) return true;
   if (!VirtualAlloc(view, kStep, MEM_COMMIT, PAGE_READWRITE)) return false;
