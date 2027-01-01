@@ -151,6 +151,7 @@ powershell -ExecutionPolicy Bypass -File scripts\build-all.ps1
 | 脚本 | 作用 |
 |---|---|
 | `scripts\fetch-deps.ps1` | 下载依赖，包括 iOS 中的安装组件 `idroid-installd` 和相机组件 `ISP.mediacapture` |
+| `scripts/build-guest.sh` | 在装有 Xcode 27.2 的 Mac 上，从源码编译在 iOS 中运行的组件。GitHub 编译时会运行；在 Windows 上则直接下载这些组件 |
 | `scripts\build-graphics.ps1` | 编译图形库 |
 | `scripts\build-fwprep.ps1`、`scripts\build-register.ps1` | 编译固件解包工具和应用登记组件 |
 | `scripts\collect-licenses.ps1` | 收集第三方许可证 |

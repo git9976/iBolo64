@@ -151,6 +151,7 @@ x64 版の Windows 10 または 11 が必要です。スクリプトは依存関
 | スクリプト | 内容 |
 |---|---|
 | `scripts\fetch-deps.ps1` | 依存関係をダウンロード（iOS 用のインストールコンポーネント `idroid-installd` とカメラコンポーネント `ISP.mediacapture` を含む） |
+| `scripts/build-guest.sh` | Xcode 27.2 を入れた Mac で、iOS で動作するコンポーネントをソースからビルド。GitHub でのビルド時に実行され、Windows ではダウンロードしたものを使用 |
 | `scripts\build-graphics.ps1` | グラフィックスライブラリをビルド |
 | `scripts\build-fwprep.ps1`、`scripts\build-register.ps1` | ファームウェア展開ツールとアプリ登録コンポーネントをビルド |
 | `scripts\collect-licenses.ps1` | サードパーティのライセンスを収集 |

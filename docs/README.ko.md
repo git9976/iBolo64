@@ -151,6 +151,7 @@ x64용 Windows 10 또는 11이 필요합니다. 스크립트가 종속 항목(�
 | 스크립트 | 용도 |
 |---|---|
 | `scripts\fetch-deps.ps1` | 종속 항목 다운로드(iOS용 설치 구성 요소 `idroid-installd`와 카메라 구성 요소 `ISP.mediacapture` 포함) |
+| `scripts/build-guest.sh` | Xcode 27.2가 설치된 Mac에서 iOS용 구성 요소를 소스로 빌드. GitHub 빌드에서 실행되며, Windows에서는 다운로드한 것을 사용 |
 | `scripts\build-graphics.ps1` | 그래픽 라이브러리 빌드 |
 | `scripts\build-fwprep.ps1`, `scripts\build-register.ps1` | 펌웨어 추출 도구와 앱 등록 구성 요소 빌드 |
 | `scripts\collect-licenses.ps1` | 타사 라이선스 수집 |

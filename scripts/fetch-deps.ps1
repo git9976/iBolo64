@@ -42,7 +42,8 @@ $archives = @(
         Hash = 'd7ab2c5f4514efad8d43a3d8c1225355cc7eca55eb352e73e204a8e45969555f'
         From = 'rust-std-nightly-x86_64-pc-windows-gnullvm/rust-std-x86_64-pc-windows-gnullvm' }) }
 )
-# These run in iOS and can only be built on a Mac: taken as iDroid built them.
+# These run in iOS and can only be built on a Mac, as build-guest.sh does: here they are taken as iDroid
+# built them.
 $apk = @{ Url = 'https://github.com/tiann/iDroid/releases/download/v0.12.0/iDroid-v0.12.0.apk'
   Hash = '3990d036f47aebf5391faa9812a79b5ca5a536f70c7f93c8b4c9f528ff3fada8' }
 $parts = [ordered]@{
